@@ -349,8 +349,16 @@ def run_checks(ctx: DiagnosisContext) -> None:
                 id="display.scale",
                 section=SECTION,
                 severity=Severity.WARN,
-                message="Non-100% display scale (fractional/HiDPI) can break Xwayland/gamescope sizing",
-                details="\n".join(f"{d.name}: {d.scale_percent}%" for d in fractional),
+                message=(
+                    "Non-100% display scale (fractional/HiDPI) can break Xwayland/gamescope sizing; "
+                    "try setting the laptop panel to 100% scale"
+                ),
+                details=(
+                    "\n".join(f"{d.name}: {d.scale_percent}%" for d in fractional)
+                    + "\n\nSuggestion: Settings → Displays → set the laptop monitor Scale to 100% and re-run "
+                    "HaloFixer. This removes fractional-scale behavior that can confuse Xwayland/gamescope "
+                    "fullscreen sizing and (indirectly) mouse capture."
+                ),
                 fix_id="fix.gamescope_cap",
             )
         )
@@ -365,7 +373,12 @@ def run_checks(ctx: DiagnosisContext) -> None:
                     section=SECTION,
                     severity=Severity.WARN,
                     message="Mixed DPI/resolution multi-monitor setup — fullscreen/mouse capture issues are common",
-                    details="\n".join(lines),
+                    details=(
+                        "\n".join(lines)
+                        + "\n\nIf the risk is coming from fractional scaling on the laptop, setting that panel to "
+                        "100% scale should reduce the DPI side of the issue. The resolutions will still differ "
+                        "until both displays use the same resolution, so this WARN may remain as informational."
+                    ),
                 )
             )
 

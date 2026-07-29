@@ -13,6 +13,7 @@ from halo_fixer.util import steam_or_halo_running
 def _run_all_checks(ctx: DiagnosisContext) -> None:
     from halo_fixer.checks import (
         binaries,
+        controller,
         display,
         gpu,
         halo,
@@ -25,7 +26,8 @@ def _run_all_checks(ctx: DiagnosisContext) -> None:
         wayland,
     )
 
-    # Order matters: Steam/Halo before HDR so launch options are known
+    # Order matters: Steam/Halo before HDR so launch options are known;
+    # Controller after Steam/Halo so preferred steam root + AppID meta exist.
     system.run_checks(ctx)
     gpu.run_checks(ctx)
     wayland.run_checks(ctx)
@@ -34,6 +36,7 @@ def _run_all_checks(ctx: DiagnosisContext) -> None:
     proton.run_checks(ctx)
     protonplus.run_checks(ctx)
     halo.run_checks(ctx)
+    controller.run_checks(ctx)
     binaries.run_checks(ctx)
     _reconcile_gpu_pin_warnings(ctx)
     _reconcile_gamescope_display_warnings(ctx)

@@ -5,7 +5,7 @@
 - **Gpu:** use NVIDIA GeForce RTX 3060 Laptop GPU (pin with PRIME / DXVK_FILTER_DEVICE_NAME)
 - **Display:** 5K-class — cap internal resolution
 - **Hdr:** not needed — recommend OFF
-- **In Game Settings:** 2560x1440
+- **In Game Settings:** 3840x1080 ultrawide
 
 ## System
 
@@ -31,7 +31,7 @@
     [2] llvmpipe (LLVM 22.1.8, 256 bits)
   ```
 - **`[OK]`** NVIDIA proprietary driver appears loaded
-  - Sun Jul 26 19:15:18 2026       
+  - Wed Jul 29 13:30:26 2026       
 - **`[INFO]`** Recommend NVIDIA GeForce RTX 3060 Laptop GPU for Halo Infinite (discrete, tier≈64, VRAM≈6144MB, vendor=nvidia). AMD looks integrated/weaker (AMD Radeon Vega Series / Radeon Vega Mobile Series); pin to NVIDIA.
 - **`[INFO]`** Vulkan lists another GPU first, but Halo launch options already pin NVIDIA
   - Safe to ignore default Vulkan order while PRIME/DXVK filter is set.
@@ -48,32 +48,20 @@
 - **`[OK]`** 2 connected output(s); session=wayland
 
   ```text
-  eDP-1  2560x1440@165.003  scale=133%  (primary)
+  eDP-1  2560x1440@165.003  scale=100%
   DP-2  5120x1440@120  scale=100%  (primary)
   ```
-- **`[WARN, #10 gamescope_cap]`** 5K-class display detected — native Halo resolution will be very heavy under Proton
-  - Cap internal resolution (gamescope 1440p→native or lower in-game settings).
-- **`[WARN, #10 gamescope_cap]`** Non-100% display scale (fractional/HiDPI) can break Xwayland/gamescope sizing
-  - eDP-1: 133%
+- **`[OK]`** 5K-class display detected — already capped via gamescope
+  - gamescope is active with an internal resolution below native; see In-Game Settings/Halo Infinite for the live launch options.
 - **`[WARN]`** Mixed DPI/resolution multi-monitor setup — fullscreen/mouse capture issues are common
 
   ```text
-  eDP-1  2560x1440@165.003  scale=133%  (primary)
+  eDP-1  2560x1440@165.003  scale=100%
   DP-2  5120x1440@120  scale=100%  (primary)
-  ```
-- **`[WARN]`** GNOME monitors.xml layout risks a black screen on hybrid GPU + multi-monitor
-
-  ```text
-  2 saved layout(s), scales seen: [1.0, 1.33]
-  If plugging in a second monitor blanks all displays: back up ~/.config/monitors.xml, reset it to one simple layout, then reconfigure via Settings → Displays at 100% scale.
-  ```
-- **`[INFO]`** `gdctl` reports 2 monitors as Primary, but monitors.xml already has a single primary (DP-2) for this layout
-
-  ```text
-  GNOME Settings only exposes one Primary Display control for the current layout — you can't independently uncheck primary on the laptop panel. `~/.config/monitors.xml` also keeps *separate* configurations for different plug states (e.g. laptop-only with eDP-1 primary, and dual-monitor with DP-2 primary); that is normal, not a dual-primary bug.
   
-  What you're seeing in `gdctl show` / Mutter's live DisplayConfig is a reporting quirk where every logical monitor can show `Primary: yes` even though the saved config (and Settings) only designate one. If Halo/gamescope already open on the monitor you selected as Primary, this is safe to ignore.
+  If the risk is coming from fractional scaling on the laptop, setting that panel to 100% scale should reduce the DPI side of the issue. The resolutions will still differ until both displays use the same resolution, so this WARN may remain as informational.
   ```
+- **`[INFO]`** Ultrawide-ish primary aspect (~3.56:1)
 
 ## Steam
 
@@ -105,8 +93,9 @@
 ## Halo Infinite
 
 - **`[OK]`** Installed at /home/lcortes/.local/share/Steam/steamapps/common/Halo Infinite
+- **`[OK]`** Boot/intro videos already disabled (Halo will skip them on launch)
 - **`[OK]`** Forced compatibility tool: proton_9
-- **`[OK]`** Launch options: unset SDL_VIDEODRIVER; __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia DXVK_FILTER_DEVICE_NAME="RTX 3060" DXVK_HDR=0 gamescope -w 5120 -h 1440 -W 5120 -H 1440 -f --force-grab-cursor -- gamemoderun %command%
+- **`[OK]`** Launch options: unset SDL_VIDEODRIVER; __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia DXVK_FILTER_DEVICE_NAME="RTX 3060" DXVK_HDR=0 gamescope -w 3840 -h 1080 -W 5120 -H 1440 -f -- gamemoderun %command%
 - **`[OK]`** Halo launch options pin recommended GPU (NVIDIA GeForce RTX 3060 Laptop GPU)
 - **`[INFO]`** gamescope is active — to make Halo appear on DP-2 (wired to your recommended GPU) instead of wherever it lands by default, see details
   - Settings → Displays → select DP-2 → enable 'Primary Display' → Apply, then launch Halo. (Or just move your mouse cursor onto DP-2 right before pressing Play — many compositors place new fullscreen windows on the monitor under the pointer.) gamescope's own --prefer-output/-O flag can't do this for you here: it only works in gamescope's standalone DRM/embedded mode, not the nested Wayland mode used inside a normal GNOME session — the desktop compositor, not gamescope or Halo, decides which monitor a nested game window opens on (see github.com/ValveSoftware/gamescope/issues/645).
@@ -120,6 +109,64 @@
   ```
 - **`[WARN, #1 clear_xbl]`** Found 13 Xbox Live credential entries in Proton user.reg (common cause of hanging at ~99% 'loading other players')
   - If multiplayer stalls near the end of loading, clear these credentials and sign in again. Also try Proton Experimental if GE hangs in matchmaking.
+
+## Controller
+
+- **`[OK]`** Controller hardware appears present to the OS
+
+  ```text
+  USB:
+    Bus 001 Device 006: ID 045e:028e Microsoft Corp. Xbox360 Controller
+  Input devices:
+    Microsoft X-Box 360 pad
+  Nodes:
+    /dev/input/js0
+    /dev/input/by-id/usb-Flydigi_Flydigi_VADER4_Flydigi_VADER4-event-joystick
+    /dev/input/by-id/usb-Flydigi_Flydigi_VADER4_Flydigi_VADER4-joystick
+    /dev/input/by-id/usb-RDMCTMZT_Alice_98-if02-event-joystick
+  xpad module: loaded
+  Steam client: not running
+  ```
+- **`[WARN]`** Recent kernel USB faults (3 lines) — intermittent dongle/RF dropouts can make the pad 'vanish' mid-session
+
+  ```text
+  2026-07-29T12:24:48-06:00 fedora kernel: usb 1-1: input irq status -75 received
+  2026-07-29T12:24:48-06:00 fedora kernel: usb 1-1: USB disconnect, device number 4
+  2026-07-29T12:54:16-06:00 fedora kernel: usb 1-1: USB disconnect, device number 5
+  
+  This is hardware-link noise (EPROTO/EPIPE), not a Steam launch-option setting. Prefer a different USB port, wired mode, or a replacement dongle if it keeps recurring.
+  ```
+- **`[INFO]`** Steam is not running — Steam will not 'pick up' a controller until it is
+  - OS-level /dev/input nodes can still exist while Steam is closed. Relaunch Steam to bind the pad for Big Picture / in-game Steam Input.
+- **`[OK]`** Halo Steam Input is Disabled (recommended for EAC / native XInput)
+
+  ```text
+  UseSteamControllerConfig=0 (Disable Steam Input) in /home/lcortes/.local/share/Steam/userdata/151007346/config/localconfig.vdf.
+  Halo Infinite + Easy Anti-Cheat generally work best when Steam does not remap the pad — the game talks to the kernel/xpad Xbox 360 device directly. This is the setting that correlated with the pad working again after Forced On (2) / Enable (1) periods.
+  ```
+- **`[OK]`** Steam controller log: controller.txt
+
+  ```text
+  Log shows 'Opted-in Controller Mask Forced Off' (Steam Input global/off path).
+  Steam recently opened an Xbox-compatible device.
+  
+  Recent lines:
+  [2026-07-29 13:15:04] SDL Mapping for 45e/28e: 030081b85e0400008e02000004010000,Xbox 360 Controller,a:b0,b:b1,x:b2,y:b3,back:b6,guide:b8,start:b7,leftstick:b9,rightstick:b10,leftshoulder:b4,rightshoulder:b5,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,leftx:a0,lefty:a1,rightx:a3,righty:a4,lefttrigger:a2,righttrigger:a5,platform:Linux,
+  [2026-07-29 13:15:04] Controller PollState Changed from 0 to 1
+  [2026-07-29 13:15:04] HID: Add to Config Cache - modify disconnected mapping in-place 4294967295 769
+  [2026-07-29 13:15:05] Controller PollState Changed from 1 to 2
+  [2026-07-29 13:15:06] Opted-in Controller Mask for AppId 0: 100e
+  [2026-07-29 13:15:09] Opted-in Controller Mask for AppId 0: 100e
+  [2026-07-29 13:15:09] SDL Mapping for 45e/28e: 030081b85e0400008e02000004010000,Xbox 360 Controller,a:b0,b:b1,x:b2,y:b3,back:b6,guide:b8,start:b7,leftstick:b9,rightstick:b10,leftshoulder:b4,rightshoulder:b5,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,leftx:a0,lefty:a1,rightx:a3,righty:a4,lefttrigger:a2,righttrigger:a5,platform:Linux,
+  [2026-07-29 13:15:10] ConfigSet - found config set file on-disk: /home/lcortes/.local/share/Steam/steamapps/common/Steam Controller Configs/151007346/config/configset_controller_xbox360.vdf
+  [2026-07-29 13:15:10] HID: Add to Config Cache - modify disconnected mapping in-place 4294967295 769
+  [2026-07-29 13:15:10] Opted-in Controller Mask for AppId 413080: 100e
+  [2026-07-29 13:15:12] Opted-in Controller Mask Forced Off
+  [2026-07-29 13:15:16] Add to Config Cache Request 0 1240440
+  [2026-07-29 13:15:16] Add to Config Cache Request 0 1240440
+  [2026-07-29 13:15:16] HID: Add to Config Cache - full cache hit 0 1240440
+  [2026-07-29 13:20:22] UpdateHmdState: timed out waiting for detected headset, app 1240440
+  ```
 
 ## Binaries
 
@@ -146,8 +193,8 @@
 
   ```text
   Settings file: /home/lcortes/.local/share/Steam/steamapps/compatdata/1240440/pfx/drive_c/users/steamuser/AppData/Local/HaloInfinite/Settings/SpecControlSettings.json
-  Resolution: 2560x1440
-  window_mode: 1
+  Resolution: 3840x1080
+  window_mode: 0
   fps_min: 60
   fps_max: 120
   vsync: 0
@@ -158,6 +205,8 @@
   texture_quality: Medium
   shader_quality: Low
   ```
+- **`[INFO]`** In-game resolution 3840x1080 is ultrawide/native — leaving aspect alone
+  - Pixel count is high for Proton, but this is a wide-aspect panel. Do not force 2560×1440 (that breaks 21:9/32:9). Prefer Halo's resolution-scale slider, or a smaller matching-aspect gamescope size, if frames are too heavy.
 
 ## Suggested fixes
 
@@ -165,6 +214,4 @@ These fixes are flagged by the current diagnosis. Apply with `halo-fixer --fix <
 
 - **[#1 clear_xbl]** Clear Xbox Live credentials (helps multiplayer load hangs) *(Steam/Halo must be closed)*
   - Backs up and strips xboxlive.com credential blocks from Proton user.reg. Common fix when Halo hangs near the end of 'loading other players'.
-- **[#10 gamescope_cap]** Wrap Halo in gamescope (5120x1440, cursor grab) *(Steam/Halo must be closed)*
-  - Sets a gamescope nested-compositor wrapper sized to 5120x1440 (matching DP-2's native resolution), with --force-grab-cursor. Confines the mouse pointer to the game (fixing cursor 'escape' to a second monitor) and avoids native-resolution rendering on 4K/5K/ultrawide/fractional-scale displays stretching to the wrong aspect ratio. Which physical monitor the nested window opens on is controlled by the desktop, not this launch option — see the gamescope_output_hint check for how to point it at a specific display.
 

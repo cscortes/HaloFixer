@@ -582,3 +582,118 @@ Verified directly (bypassing needing the real 5K monitor plugged in, since it ha
 Verified: simulated a stale/reverted state by writing a fake prior value to `state.json` and confirmed `halo.launch_drifted` fires with the correct before/after diff; confirmed it stays silent when the live value matches (no false positives); full test suite still green (7/7), no new lint errors.
 
 **Outcome:** ✅ Confirmed fix 10's actual current state is clean (no lingering `#10` warnings). ✅ Added `halo.launch_drifted` so this specific "did my edit actually stick?" question no longer needs manual log archaeology — HaloFixer will now flag it itself the next time Steam reverts an edit out from under it.
+
+---
+
+## Entry 36 — Controller working again: Steam Input Disabled for Halo was the software fix; added full Controller diagnostics
+
+**Encountered:** User: controller working again after changing Steam controller settings; asked (1) for HaloFixer to surface controller insight across OS/Steam/Halo/drivers, and (2) what specific Steam config change likely solved it.
+
+**What likely fixed it (config evidence):** Per-game Steam Input for Halo Infinite (AppID `1240440`) in `localconfig.vdf` under `UserLocalConfigStore/apps/1240440`:
+
+| When | `UseSteamControllerConfig` | Meaning |
+|------|---------------------------|---------|
+| Earlier backups (problem window) | `2` | Forced On |
+| Brief intermediate | `1` | Enable Steam Input |
+| **Now (working)** | `0` | **Disable Steam Input** |
+
+Steam's `controller.txt` for the same session matches that UI change: `Opted-in Controller Mask Forced On` → later `Opted-in Controller Mask Forced Off` (12:20:58), then at 12:24:49 Steam opened the physical `045e:028e` Xbox 360 device (`!! Steam controller device opened for index 0`).
+
+**Why that helps:** Halo Infinite + Easy Anti-Cheat generally want the **native** kernel/`xpad` Xbox pad. Steam Input remapping inserts a virtual controller layer that often looks like "pad not detected" or flaky input under Proton/EAC even when `/dev/input/js0` exists. Disabling Steam Input for Halo lets the game talk to XInput directly.
+
+**Still not ruled out (hardware):** Kernel still logged USB disconnect/`irq status -75` on the dongle port around the same reconnect — the chronic VADER4 RF/dongle fault from Entries 30/32 can still drop the pad mid-session. Software setting fixed "not picked up by Steam/Halo"; hardware can still unplug itself.
+
+**App changes:**
+1. New `halo_fixer/checks/controller.py` section **Controller** — OS inventory (`lsusb`, `/dev/input/js*`, `/proc/bus/input/devices`, `xpad` loaded), recent kernel USB faults, Steam running?, Halo `UseSteamControllerConfig`, tail of `logs/controller.txt`.
+2. New fix **`#28 disable_steam_input`** — writes `UseSteamControllerConfig=0` to the correct VDF path (`UserLocalConfigStore/apps/1240440`, *not* the LaunchOptions apps table under `Software/Valve/Steam/apps`).
+3. Wired into `cli.py` after `halo.run_checks`.
+
+**Outcome:** ✅ Root software change identified and encoded as a check + fix. Controller diagnostics now appear on every `--check-only` run.
+
+---
+
+## Entry 37 — Black bars left/right again: `fix.gamescope_cap`'s 2560×720 internal size + SpecControlSettings 2560×795 (not GNOME scale)
+
+**Encountered:** User: *"I still have a bad resolution… left and right edge… black bar when playing halo beyond the intro screens. I know I didn't have this a few days ago, is this a resolution scaling issue?"* (Laptop scale already set to 100% — that change was correct for fractional-scale WARNs, but is **not** what causes side pillarboxing on the ultrawide.)
+
+**Investigation:**
+- Live launch options still had fix #10's cap: `gamescope -w 2560 -h 720 -W 5120 -H 1440 -f -- …`
+- Today's `console-linux.txt` (12:09 / 12:20 launches): gamescope again used **`Starting headless backend`**, with `edid: Patching res 800x1280 -> **2560x720**` — i.e. the virtual nested surface was half the ultrawide's width.
+- `SpecControlSettings.json` matched that narrow world: `windowed_display_resolution` **2560×795** (not 5120×1440).
+- Physical DP-2 was healthy at **5120×1440@120**, GNOME scale **1.0** on both monitors — so this was **not** a fractional-scaling / GNOME Displays issue.
+
+**Root cause (two layers):**
+1. **Software regression from `fix.gamescope_cap`:** capping internal render to 2560×720 undoes the Entry 22 full-native config that already proved smooth on this machine (same caution as Entry 33).
+2. **Headless backend quirk (Entry 31):** when gamescope falls back to headless, EDID is patched to the **internal** `-w/-h` size; that half-width surface on a 5120-wide panel shows as left/right black bars (same class of symptom as Entry 31's 3840×1440 case).
+
+**Fix applied (Steam confirmed closed):**
+1. Restored launch options to full native ultrawide:  
+   `gamescope -w 5120 -h 1440 -W 5120 -H 1440 -f --` (kept GPU pin / `DXVK_HDR=0` / `gamemoderun`; deliberately **omitted** `--force-grab-cursor` per Entries 27–28 hang evidence).
+2. Patched SpecControlSettings `windowed_display_resolution` **2560×795 → 5120×1440** (backed up).
+3. Recorded the launch string via `state_store` so `halo.launch_drifted` can detect a silent Steam revert.
+
+**Outcome:** ⏳ Config restored on disk while Steam was closed. User should relaunch Steam → Halo; if bars return, re-check `console-linux.txt` for `headless` + `Patching res` (full Steam quit/relaunch is still the workaround for that upstream race).
+
+---
+
+## Entry 38 — Display WARN copy: recommend laptop Scale 100% (helps DPI side; does not clear mixed-resolution WARN)
+
+**Encountered:** User set laptop fractional scale to 100% and asked whether that removes `Mixed DPI/resolution multi-monitor` WARN.
+
+**Lesson:** That WARN fires if **either** scales differ **or** resolutions differ. Matching both monitors to 100% clears the fractional/`display.scale` risk and the DPI half of `display.mixed`, but **eDP-1 2560×1440 vs DP-2 5120×1440** still trips mixed-resolution — remaining WARN is informational.
+
+**App change:** Updated `checks/display.py` so `display.scale` and `display.mixed` detail text explicitly suggest Settings → Displays → laptop **Scale 100%**, and explain that this reduces Xwayland/gamescope sizing / capture issues from fractional scale, while noting mixed native resolutions may still WARN.
+
+**Outcome:** ✅ Guidance encoded in the report text.
+
+---
+
+## Entry 39 — Session crash was an NVIDIA GPU timeout; Balanced power profile noted; HaloFixer now checks Power Mode
+
+**Encountered:** After the 3840×1080 compromise launch, Halo ran ~8 minutes then "crashed." Separately, user noticed the laptop was on **Balanced** instead of **Performance** and asked whether HaloFixer should report/recommend that.
+
+**Crash root cause:** Not a Steam UI crash. Kernel NVRM logged `NV_ERR_OBJECT_NOT_FOUND` on GPU unmap, then `_threadNodeCheckTimeout` with a **30s GPU thread timeout** at 13:23:21; one second later gamescope reported `Primary child shut down!` / Broken pipe and child PIDs exited **-1**. Same family as the earlier busy-spin lockup — GPU hung under hybrid PRIME + gamescope (still headless that launch) + high internal resolution; driver aborted the context.
+
+**Power profile lesson:** ACPI `platform_profile` was **balanced** (choices: quiet / balanced / performance; ASUS `throttle_thermal_policy=0`). Balanced often caps sustained CPU/GPU power on laptops — plausible contributor to the hang/timeout, worth recommending Performance for Halo sessions even though it is not the sole cause (resolution/headless still matter).
+
+**App change:** `sys.power_profile` check in `checks/system.py` + fix **`#29 power_profile_performance`** (sudo write `performance` to `/sys/firmware/acpi/platform_profile`). WARN when not performance; OK when performance. Standing lesson #18 added.
+
+**Outcome:** ✅ Crash attributed to NVRM GPU timeout. ✅ Power Mode now diagnosed and fixable via HaloFixer.
+
+---
+
+## Standing lessons (playbook for this machine)
+
+Distilled rules from Entries 0–38 that keep biting us. Prefer these over re-deriving from scratch.
+
+### Launch options / gamescope
+1. **Confirmed-good baseline (Entry 22):** full-native ultrawide  
+   `gamescope -w 5120 -h 1440 -W 5120 -H 1440 -f --` + NVIDIA PRIME/DXVK pin + `DXVK_HDR=0` + `gamemoderun`.  
+   Do **not** re-apply `fix.gamescope_cap` (#10) blindly — it rewrites to **2560×720** internal and regresses the proven full-screen setup (Entries 33, 37).
+2. **Avoid `--force-grab-cursor`** on nested Wayland under GNOME — correlated with missing XBL sign-in prompt and full deadlocks (Entries 27–28). Mouse escaping to the second monitor is the lesser evil.
+3. **Never `--prefer-vk-device` (NVIDIA)** for nested gamescope here — Broken pipe / no launch (earlier session). Leave gamescope on the AMD compositor; PRIME/DXVK still pin the *game* to the 3060.
+4. **`--prefer-output` is a no-op** in nested mode; pick the ultrawide via GNOME Primary + cursor on that display before Play (Entries 19–20).
+5. **Headless fallback** (`Starting headless backend` + `Patching res … → WxH`): intermittent upstream gamescope bug → pillarboxing when patched width &lt; panel width (Entries 31, 37). Workaround: fully quit Steam (tray → Exit), confirm no `steamwebhelper`, relaunch.
+6. **Edits to `localconfig.vdf` only stick if Steam is fully closed** and stays closed until verified; Steam flushes in-memory config over disk on start/stop (Entries 34–35). Use `halo.launch_drifted` / `~/.local/share/halo_fixer/state.json`.
+
+### Display / GNOME
+7. Laptop **Scale 100%** helps fractional/HiDPI Xwayland issues; it does **not** remove mixed-*resolution* WARNs while 2560×1440 + 5120×1440 are both connected (Entry 38).
+8. `gdctl` showing every monitor Primary is often a **reporting quirk**; trust `monitors.xml` single primary for the current layout (Entry 24).
+9. Keep SpecControlSettings resolution aligned with the gamescope internal size you actually want (5120×1440 when running full native) — leftover **2560×795** reinforces black bars (Entry 37).
+
+### Controller
+10. **Halo Steam Input = Disable** (`UseSteamControllerConfig=0` under `UserLocalConfigStore/apps/1240440`, *not* the LaunchOptions apps path). Forced On (`2`) / Enable (`1`) correlated with "not picked up"; Disable correlated with working again (Entry 36). Fix: `#28 disable_steam_input`.
+11. VADER4 2.4 GHz dongle still has **chronic USB -71/-32/-75** faults across ports — hardware/RF; wired mode is the isolation test (Entries 30, 32, 36). Steam closed ⇒ Steam won't show the pad even if `/dev/input/js0` exists (Entry 33).
+
+### Drivers / GPU
+12. On this Fedora 44 box, **RPM Fusion `akmod-nvidia` 610.43.03** (CUDA UMD 13.3 from `xorg-x11-drv-nvidia-cuda*`) is already current for gaming — no separate CUDA Toolkit needed for Halo/Proton.
+13. Pin Halo to the 3060 via launch env; gamescope compositing on RADV iGPU is expected.
+
+### Process / HaloFixer hygiene
+14. Fixes must return success when already optimal — never `FAILED` for "nothing to do" (Entry 26).
+15. `--fix` prints diagnosis **before** apply; mid-command WARNs are the pre-state, not proof the fix failed (Entry 35).
+16. After privileged runs, `chown` any root-owned files under the user's Steam/home paths (Entry 14).
+17. Prefer diagnosing with `console-linux.txt` (gamescope backend + EDID patch), `controller.txt`, and `journalctl -k` USB lines before changing more launch flags.
+18. **Laptop Power Mode:** keep **Performance** (not Balanced/Quiet) for Halo on hybrid NVIDIA — Balanced was active during busy-spin lockups and an NVRM 30s GPU thread timeout. HaloFixer reports `sys.power_profile` and can apply `#29 power_profile_performance` (`/sys/firmware/acpi/platform_profile`).
+
+**Outcome:** Standing playbook recorded so the next black-bar / controller / fix-10 regression can be matched to a known entry quickly.

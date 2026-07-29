@@ -172,6 +172,50 @@ def _set_launch_options(steam_root: Path, new_opts: str, *, fix_id: str = "") ->
     return True, f"Updated LaunchOptions in {updated} userdata profile(s): {new_opts}"
 
 
+def _set_halo_steam_input(steam_root: Path, value: str = "0") -> tuple[bool, str]:
+    """Set per-game UseSteamControllerConfig for Halo (0=Disable Steam Input).
+
+    Writes ``UserLocalConfigStore/apps/<appid>`` — the table Steam's Controller
+    Properties UI uses (distinct from ``Software/Valve/Steam/apps`` LaunchOptions).
+    """
+    ok, msg = _require_closed()
+    if not ok:
+        return False, msg
+    userdata = steam_root / "userdata"
+    updated = 0
+    already = 0
+    for user in sorted(userdata.iterdir()) if userdata.is_dir() else []:
+        if not user.is_dir() or not user.name.isdigit():
+            continue
+        local = user / "config" / "localconfig.vdf"
+        if not local.is_file():
+            continue
+        data = vdf_util.load(str(local))
+        apps = vdf_util.dig(data, "UserLocalConfigStore", "apps")
+        if not isinstance(apps, dict):
+            apps = vdf_util.ensure_path(data, "UserLocalConfigStore", "apps")
+        app = apps.get(HALO_APPID)
+        if not isinstance(app, dict):
+            app = {}
+            apps[HALO_APPID] = app
+        if str(app.get("UseSteamControllerConfig", "")) == str(value):
+            already += 1
+            continue
+        _backup(local)
+        app["UseSteamControllerConfig"] = str(value)
+        vdf_util.dump(str(local), data)
+        updated += 1
+    if updated:
+        return (
+            True,
+            f"Set UseSteamControllerConfig={value} (Disable Steam Input) for Halo "
+            f"in {updated} userdata profile(s)",
+        )
+    if already:
+        return True, f"Already set UseSteamControllerConfig={value} for Halo"
+    return False, "No userdata localconfig.vdf found — open Steam once while logged in"
+
+
 def _set_compat_tool(steam_root: Path, tool_name: str) -> tuple[bool, str]:
     ok, msg = _require_closed()
     if not ok:
@@ -516,6 +560,27 @@ def register(ctx: DiagnosisContext) -> None:
                 title="Remove SDL_VIDEODRIVER=wayland from environment.d",
                 description="Edits ~/.config/environment.d; re-login after applying.",
                 apply=apply_env_sdl,
+            )
+        )
+
+    if "fix.disable_steam_input" in needed:
+
+        def apply_disable_steam_input() -> tuple[bool, str]:
+            print("  Halo UseSteamControllerConfig => 0 (Disable Steam Input)")
+            return _set_halo_steam_input(steam.root, "0")
+
+        ctx.register_fix(
+            Fix(
+                id="fix.disable_steam_input",
+                title="Disable Steam Input for Halo Infinite",
+                description=(
+                    "Sets UseSteamControllerConfig=0 in localconfig.vdf for AppID 1240440. "
+                    "Lets Halo/EAC see the native xpad Xbox 360 device instead of a Steam "
+                    "Input remapped virtual pad — the change that correlated with the "
+                    "controller working again after Forced On/Enable periods."
+                ),
+                apply=apply_disable_steam_input,
+                requires_steam_closed=True,
             )
         )
 

@@ -46,6 +46,8 @@ CANONICAL_FIX_IDS: tuple[str, ...] = (
     "fix.vulkan_tools",
     "fix.window_geometry",
     "fix.disable_boot_videos",
+    "fix.disable_steam_input",
+    "fix.power_profile_performance",
 )
 
 _FIX_NUMBER: dict[str, int] = {fid: i for i, fid in enumerate(CANONICAL_FIX_IDS, 1)}
@@ -190,6 +192,21 @@ FIX_CATALOG: dict[str, FixCatalogEntry] = {
             "works around a Proton/Wine Media Foundation video-decode hang on the splash screen."
         ),
         requires_steam_closed=True,
+    ),
+    "fix.disable_steam_input": FixCatalogEntry(
+        title="Disable Steam Input for Halo Infinite",
+        description=(
+            "Set UseSteamControllerConfig=0 so Halo/EAC see native xpad XInput instead of "
+            "a Steam Input remapped pad (common 'controller not detected' cause)."
+        ),
+        requires_steam_closed=True,
+    ),
+    "fix.power_profile_performance": FixCatalogEntry(
+        title="Set laptop Power Mode to Performance",
+        description=(
+            "Write performance to /sys/firmware/acpi/platform_profile (sudo). Balanced/"
+            "quiet can cap GPU power and contribute to Halo lockups on hybrid NVIDIA."
+        ),
     ),
 }
 

@@ -292,3 +292,56 @@ def register(ctx: DiagnosisContext) -> None:
                 apply=apply_flatpak_override,
             )
         )
+
+    if "fix.power_profile_performance" in needed_fix_ids:
+
+        def apply_power_profile() -> tuple[bool, str]:
+            from pathlib import Path
+
+            path = Path("/sys/firmware/acpi/platform_profile")
+            if not path.is_file():
+                return (
+                    False,
+                    "No /sys/firmware/acpi/platform_profile — set Performance in "
+                    "GNOME Settings → Power instead",
+                )
+            try:
+                current = path.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError as e:
+                return False, str(e)
+            if current.lower() == "performance":
+                return True, "Already on performance"
+            # Writing platform_profile requires root on most kernels.
+            cmd = ["sudo", "tee", str(path)]
+            print(f"  $ echo performance | {' '.join(cmd)}")
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    input="performance\n",
+                    text=True,
+                    timeout=60,
+                )
+            except Exception as e:  # noqa: BLE001
+                return False, str(e)
+            if proc.returncode != 0:
+                return False, f"tee exited with code {proc.returncode}"
+            try:
+                new = path.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                new = "?"
+            if new.lower() != "performance":
+                return False, f"Write reported ok but profile is now '{new}'"
+            return True, "Set platform_profile=performance"
+
+        ctx.register_fix(
+            Fix(
+                id="fix.power_profile_performance",
+                title="Set laptop Power Mode to Performance",
+                description=(
+                    "Writes 'performance' to /sys/firmware/acpi/platform_profile (sudo). "
+                    "Raises CPU/GPU power limits vs balanced/quiet — recommended for Halo "
+                    "on hybrid NVIDIA laptops."
+                ),
+                apply=apply_power_profile,
+            )
+        )

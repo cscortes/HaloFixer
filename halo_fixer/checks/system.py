@@ -19,6 +19,7 @@ def run_checks(ctx: DiagnosisContext) -> None:
     _rpm_fusion(ctx)
     _multilib(ctx)
     _gamemode(ctx)
+    _power_profile(ctx)
     _mesa(ctx)
 
 
@@ -262,6 +263,119 @@ def _gamemode(ctx: DiagnosisContext) -> None:
             section=SECTION,
             severity=Severity.OK,
             message="GameMode installed (64+32-bit)",
+        )
+    )
+
+
+def _power_profile(ctx: DiagnosisContext) -> None:
+    """Report ACPI/GNOME platform power profile (quiet / balanced / performance).
+
+    On hybrid NVIDIA laptops, ``balanced`` (and especially ``quiet``) often caps
+    CPU/GPU power limits. That correlated with Halo Infinite busy-spin lockups
+    and an NVRM 30s GPU thread timeout on this machine while the profile was
+    balanced — recommend ``performance`` for gaming sessions.
+    """
+    profile_path = Path("/sys/firmware/acpi/platform_profile")
+    choices_path = Path("/sys/firmware/acpi/platform_profile_choices")
+    profile = ""
+    choices: list[str] = []
+    if profile_path.is_file():
+        try:
+            profile = profile_path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            profile = ""
+    if choices_path.is_file():
+        try:
+            choices = choices_path.read_text(encoding="utf-8", errors="replace").split()
+        except OSError:
+            choices = []
+
+    # Optional: power-profiles-daemon / ASUS thermal policy as extra detail.
+    ppd = ""
+    if which("powerprofilesctl"):
+        ppd = run_ok(["powerprofilesctl", "get"], timeout=5).strip()
+    asus_path = Path("/sys/devices/platform/asus-nb-wmi/throttle_thermal_policy")
+    asus = ""
+    if asus_path.is_file():
+        try:
+            asus = asus_path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            asus = ""
+    # ASUS: 0=balanced, 1=performance, 2=quiet (common mapping).
+    asus_label = {"0": "balanced", "1": "performance", "2": "quiet"}.get(asus, asus)
+
+    ctx.meta["power_profile"] = profile or ppd or None
+    ctx.meta["power_profile_choices"] = choices
+
+    if not profile and not ppd:
+        ctx.add(
+            CheckResult(
+                id="sys.power_profile",
+                section=SECTION,
+                severity=Severity.INFO,
+                message="No ACPI platform_profile exposed — cannot auto-detect Power Mode",
+                details=(
+                    "If your laptop has a Performance / Balanced toggle (GNOME Settings → "
+                    "Power, or a vendor Fn-key), set it to Performance before long Halo "
+                    "sessions on hybrid NVIDIA."
+                ),
+            )
+        )
+        return
+
+    active = (profile or ppd).lower()
+    detail_lines = []
+    if profile:
+        detail_lines.append(f"platform_profile: {profile}")
+    if choices:
+        detail_lines.append(f"choices: {' '.join(choices)}")
+    if ppd:
+        detail_lines.append(f"powerprofilesctl: {ppd}")
+    if asus:
+        detail_lines.append(f"asus throttle_thermal_policy: {asus} ({asus_label})")
+    detail_lines.append(
+        "For Halo on hybrid NVIDIA, prefer Performance: GNOME Settings → Power → "
+        "Power Mode → Performance, or: echo performance | sudo tee "
+        "/sys/firmware/acpi/platform_profile"
+    )
+
+    if active in ("performance", "high-performance"):
+        ctx.add(
+            CheckResult(
+                id="sys.power_profile",
+                section=SECTION,
+                severity=Severity.OK,
+                message=f"Power profile: {profile or ppd} (good for Halo / discrete GPU)",
+                details="\n".join(detail_lines),
+            )
+        )
+        return
+
+    if active in ("quiet", "power-saver", "powersaver", "low-power"):
+        sev = Severity.WARN
+        msg = (
+            f"Power profile is '{profile or ppd}' — too aggressive a power save for "
+            "Halo on hybrid NVIDIA (expect throttling / GPU hangs)"
+        )
+    else:
+        # balanced / unknown mid tiers
+        sev = Severity.WARN
+        msg = (
+            f"Power profile is '{profile or ppd}' — recommend Performance for Halo "
+            "sessions (balanced can cap GPU power and contribute to lockups)"
+        )
+
+    ctx.add(
+        CheckResult(
+            id="sys.power_profile",
+            section=SECTION,
+            severity=sev,
+            message=msg,
+            details="\n".join(detail_lines)
+            + "\n\nObserved here: Halo busy-spin + NVRM 30s GPU thread timeout while "
+            "the laptop was on balanced — switching to performance raises sustained "
+            "CPU/GPU power limits for the session.",
+            fix_id="fix.power_profile_performance",
         )
     )
 
