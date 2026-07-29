@@ -662,6 +662,18 @@ Steam's `controller.txt` for the same session matches that UI change: `Opted-in 
 
 ---
 
+## Entry 40 — Also check AC vs battery power (warn when unplugged)
+
+**Encountered:** User: we should check for power-cable / AC instead of battery mode in the app.
+
+**Rationale:** Same family as Entry 39's power-profile lesson — on hybrid NVIDIA laptops, battery operation often applies a hard discrete-GPU TGP cap (sometimes stricter than Balanced on AC). That can contribute to stutter, busy-spin lockups, or NVRM GPU timeouts under Halo + gamescope. Unlike platform_profile, there is no software toggle that fully replaces plugging in.
+
+**App change:** `sys.ac_power` in `checks/system.py` — reads `/sys/class/power_supply/*/type` + `online` for Mains adapters (and battery status/capacity for details). **OK** when any AC adapter reports `online=1`; **WARN** when on battery only. No fix id (physical action). Standing lesson #19.
+
+**Outcome:** ✅ Encoded; current machine reports AC connected when plugged in.
+
+---
+
 ## Standing lessons (playbook for this machine)
 
 Distilled rules from Entries 0–38 that keep biting us. Prefer these over re-deriving from scratch.
@@ -695,5 +707,6 @@ Distilled rules from Entries 0–38 that keep biting us. Prefer these over re-de
 16. After privileged runs, `chown` any root-owned files under the user's Steam/home paths (Entry 14).
 17. Prefer diagnosing with `console-linux.txt` (gamescope backend + EDID patch), `controller.txt`, and `journalctl -k` USB lines before changing more launch flags.
 18. **Laptop Power Mode:** keep **Performance** (not Balanced/Quiet) for Halo on hybrid NVIDIA — Balanced was active during busy-spin lockups and an NVRM 30s GPU thread timeout. HaloFixer reports `sys.power_profile` and can apply `#29 power_profile_performance` (`/sys/firmware/acpi/platform_profile`).
+19. **AC vs battery:** play Halo **plugged in**. Unplugged/battery mode often hard-caps discrete GPU TGP worse than Balanced on AC. HaloFixer reports `sys.ac_power` (WARN when on battery; no software fix — plug the cable in).
 
 **Outcome:** Standing playbook recorded so the next black-bar / controller / fix-10 regression can be matched to a known entry quickly.

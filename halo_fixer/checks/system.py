@@ -20,6 +20,7 @@ def run_checks(ctx: DiagnosisContext) -> None:
     _multilib(ctx)
     _gamemode(ctx)
     _power_profile(ctx)
+    _ac_power(ctx)
     _mesa(ctx)
 
 
@@ -378,6 +379,90 @@ def _power_profile(ctx: DiagnosisContext) -> None:
             fix_id="fix.power_profile_performance",
         )
     )
+
+
+def _ac_power(ctx: DiagnosisContext) -> None:
+    """Warn when the laptop is on battery — discrete GPUs often get hard power caps.
+
+    On hybrid NVIDIA laptops, unplugged/battery mode commonly forces lower TGP,
+    reduced boost clocks, and more aggressive thermal limits than even Balanced
+    on AC. That can look like Halo lockups, stutter, or NVRM GPU timeouts under
+    gamescope + high internal resolution. There is no software fix — plug in.
+    """
+    supply = Path("/sys/class/power_supply")
+    if not supply.is_dir():
+        return
+
+    mains_online: bool | None = None
+    mains_names: list[str] = []
+    batteries: list[str] = []
+    for entry in sorted(supply.iterdir()):
+        if not entry.is_dir():
+            continue
+        try:
+            stype = (entry / "type").read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            continue
+        if stype == "Mains":
+            online_path = entry / "online"
+            if online_path.is_file():
+                try:
+                    online = online_path.read_text(encoding="utf-8", errors="replace").strip() == "1"
+                except OSError:
+                    continue
+                mains_names.append(f"{entry.name} online={int(online)}")
+                mains_online = online if mains_online is None else (mains_online or online)
+        elif stype == "Battery":
+            bits = [entry.name]
+            for key in ("status", "capacity"):
+                p = entry / key
+                if p.is_file():
+                    try:
+                        bits.append(f"{key}={p.read_text(encoding='utf-8', errors='replace').strip()}")
+                    except OSError:
+                        pass
+            batteries.append(" ".join(bits))
+
+    ctx.meta["ac_online"] = mains_online
+    if mains_online is None:
+        # Desktop / no AC node — nothing useful to say.
+        return
+
+    details = []
+    if mains_names:
+        details.append("Mains: " + ", ".join(mains_names))
+    if batteries:
+        details.append("Battery: " + "; ".join(batteries))
+    details.append(
+        "For Halo on hybrid NVIDIA: plug into AC before long sessions. Battery "
+        "power limits often cut discrete-GPU TGP far below what Performance mode "
+        "on AC allows — same failure class as underpowered Balanced profiles "
+        "(busy-spin / NVRM GPU timeouts)."
+    )
+
+    if mains_online:
+        ctx.add(
+            CheckResult(
+                id="sys.ac_power",
+                section=SECTION,
+                severity=Severity.OK,
+                message="AC power connected (good for Halo / discrete GPU)",
+                details="\n".join(details),
+            )
+        )
+    else:
+        ctx.add(
+            CheckResult(
+                id="sys.ac_power",
+                section=SECTION,
+                severity=Severity.WARN,
+                message=(
+                    "Running on battery — plug into AC for Halo; discrete GPU power "
+                    "is often hard-capped unplugged"
+                ),
+                details="\n".join(details),
+            )
+        )
 
 
 def _mesa(ctx: DiagnosisContext) -> None:
