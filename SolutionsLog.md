@@ -713,7 +713,7 @@ Steam's `controller.txt` for the same session matches that UI change: `Opted-in 
 
 ## Entry 43 — Stable native baseline (no gamescope); compared to Entry 22 gamescope-good
 
-**Encountered:** After lockups at full-native / ~70% scale without gamescope, then terrible PRIME present performance, a lighter native Spec stack proved **stable** (user confirmed). Also asked to compare this to the last end-to-end good **gamescope** checkpoint (Entry 22 / restored Entry 29–37 string).
+**Encountered:** After lockups at full-native / ~70% scale without gamescope, then terrible PRIME present performance, a lighter native Spec stack proved **stable** (user confirmed). User asked to commit and to compare this to the last end-to-end good **gamescope** checkpoint (Entry 22 / restored Entry 29–37 string).
 
 ### Live stable config (2026-07-29 evening)
 
@@ -730,65 +730,74 @@ unset SDL_VIDEODRIVER; __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_
 - Low textures/shaders/shadows; AO Medium; UI scale 100
 - Power: **performance** + **AC**; Proton **9**; Steam Input **Disabled** for Halo
 
-**App changes this arc:** `#30 remove_gamescope`, `#31 native_resolution` (restore native borderless + scale cap; `window_mode` mapping corrected to `1`=borderless), soft gamescope WARN→INFO, Entry 42 scale policy refined after 70% still locked (cap ~50–60%).
+**App changes this arc:** `#30 remove_gamescope`, `#31 native_resolution` (restore native borderless + scale cap; `window_mode` mapping corrected to `1`=borderless), soft gamescope WARN→INFO, scale policy refined after 70% still locked (warn/cap above ~60%).
 
-### Diff vs Entry 22 gamescope-good (similarities & deltas)
+### Same spine as Entry 22 (gamescope-good)
 
-| Piece | Entry 22 (gamescope-good) | Now (native-stable) | Same? |
-|-------|--------------------------|---------------------|-------|
-| GPU pin PRIME + `DXVK_FILTER_DEVICE_NAME="RTX 3060"` | yes | yes | ✅ |
-| `DXVK_HDR=0` | yes | yes | ✅ |
-| `unset SDL_VIDEODRIVER` + `gamemoderun` | yes | yes | ✅ |
-| Proton 9 on hybrid | yes | yes | ✅ |
-| Spec window **5120×1440** | yes (aligned with gamescope) | yes | ✅ |
-| Present / compositor path | **gamescope** nested `-w/-W 5120×1440 -f` | **GNOME/Xwayland** direct | ❌ |
-| Internal pixel load | full native through gamescope | native window + **~54%** scale | ❌ (scale is the substitute for gamescope's lighter present path) |
-| FPS cap | **120** (Entry 23, matched DP-2) | **60** | ❌ |
-| `--force-grab-cursor` | yes in Entry 22/29; later removed after hangs (27–28) | n/a (no gamescope) | — |
-| Graphics preset weight | medium-ish / uncapped scale | **Low** (+ AO Medium) | ❌ |
-| Power / AC / Steam Input Disable | not required yet at Entry 22 | required later lessons | later ✅ |
+These pieces match the Entry 22 working stack and should stay pinned:
 
-**Read-out:** The shared spine is still **pin 3060 + HDR off + gamemode + Proton 9 + Spec at 5120×1440 borderless**. What changed is the **present path**: gamescope absorbed the ultrawide present/compositor work so full-native internal was viable; without it, Mutter/PRIME must composite 5120×1440 every frame, so stability required **much lower render scale + FPS 60 + Low settings**. Do not treat `#10 gamescope_cap`'s 2560×720 internal as the Entry 22 twin — that was a regression. If gamescope returns, prefer Entry 22 **full-native** `-w/-W 5120×1440` (no `--force-grab-cursor`), not the half-cap.
+- NVIDIA PRIME + `DXVK_FILTER_DEVICE_NAME="RTX 3060"`
+- `DXVK_HDR=0`
+- `unset SDL_VIDEODRIVER` + `gamemoderun`
+- Proton **9** on this hybrid laptop
+- Spec window **5120×1440** (fill the ultrawide)
+- Later lessons that still apply on top: Performance power + AC, Steam Input Disabled for Halo
 
-**Outcome:** ✅ User-confirmed stable native baseline recorded. ✅ Similarities to Entry 22 isolated to launch env + Spec WxH/borderless; performance budget now carried by scale/FPS/quality instead of gamescope.
+### Different (why both can work but feel different)
+
+| | Entry 22 (gamescope-good) | Now (native-stable) |
+|--|--|--|
+| Present / compositor path | **gamescope** nested `-w 5120 -h 1440 -W 5120 -H 1440 -f` | **GNOME/Xwayland** direct (no gamescope) |
+| Internal pixel load | full native through gamescope | native window + **~54%** resolution scale |
+| FPS cap | **120** (Entry 23, matched DP-2) | **60** |
+| Graphics weight | medium-ish / uncapped scale | **Low** (+ AO Medium) |
+| `--force-grab-cursor` | yes in Entry 22/29; later removed after hangs (Entries 27–28) | n/a (no gamescope) |
+| Borderless mechanism | gamescope `-f` | Spec `window_mode=1` |
+
+### Read-out
+
+Env + Spec WxH/borderless are the **same family**. Gamescope absorbed the ultrawide present/compositor work so full-native internal was viable; without it, Mutter/PRIME must composite 5120×1440 every frame, so stability required **much lower render scale + FPS 60 + Low settings**.
+
+Do **not** treat `#10 gamescope_cap`'s **2560×720** internal as the Entry 22 twin — that was a regression (Entries 33, 37). If gamescope returns, prefer Entry 22 **full-native** `-w/-W 5120×1440` (no `--force-grab-cursor`), not the half-cap.
+
+**Outcome:** ✅ User-confirmed stable native baseline recorded in-log. ✅ Similarities to Entry 22 isolated to launch env + Spec WxH/borderless; performance budget now carried by scale/FPS/quality instead of gamescope. Committed with HaloFixer `#30`/`#31` support.
 
 ---
 
 ## Standing lessons (playbook for this machine)
 
-Distilled rules from Entries 0–38 that keep biting us. Prefer these over re-deriving from scratch.
+Distilled rules from Entries 0–43 that keep biting us. Prefer these over re-deriving from scratch.
 
 ### Launch options / gamescope
-1. **Confirmed-good baseline (Entry 22):** full-native ultrawide  
+1. **Confirmed-good gamescope baseline (Entry 22):** full-native ultrawide  
    `gamescope -w 5120 -h 1440 -W 5120 -H 1440 -f --` + NVIDIA PRIME/DXVK pin + `DXVK_HDR=0` + `gamemoderun`.  
    Do **not** re-apply `fix.gamescope_cap` (#10) blindly — it rewrites to **2560×720** internal and regresses the proven full-screen setup (Entries 33, 37).
-7. **Native-stable baseline (Entry 43):** no gamescope; same GPU pin/HDR/gamemode/Proton9; Spec borderless (`window_mode=1`) 5120×1440 @ ~54% scale, FPS 60, Low settings. Use this when gamescope look/headless is worse; do not flip resolution/borderless live.
-2. **Avoid `--force-grab-cursor`** on nested Wayland under GNOME — correlated with missing XBL sign-in prompt and full deadlocks (Entries 27–28). Mouse escaping to the second monitor is the lesser evil.
-3. **Never `--prefer-vk-device` (NVIDIA)** for nested gamescope here — Broken pipe / no launch (earlier session). Leave gamescope on the AMD compositor; PRIME/DXVK still pin the *game* to the 3060.
-4. **`--prefer-output` is a no-op** in nested mode; pick the ultrawide via GNOME Primary + cursor on that display before Play (Entries 19–20).
-5. **Headless fallback** (`Starting headless backend` + `Patching res … → WxH`): intermittent upstream gamescope bug → pillarboxing when patched width &lt; panel width (Entries 31, 37). Workaround: fully quit Steam (tray → Exit), confirm no `steamwebhelper`, relaunch.
-6. **Edits to `localconfig.vdf` only stick if Steam is fully closed** and stays closed until verified; Steam flushes in-memory config over disk on start/stop (Entries 34–35). Use `halo.launch_drifted` / `~/.local/share/halo_fixer/state.json`.
+2. **Native-stable baseline (Entry 43):** no gamescope; same GPU pin/HDR/gamemode/Proton9; Spec borderless (`window_mode=1`) 5120×1440 @ ~54% scale, FPS 60, Low settings. Use this when gamescope look/headless is worse; do not flip resolution/borderless live. See Entry 43 for the full same/different comparison vs Entry 22.
+3. **Avoid `--force-grab-cursor`** on nested Wayland under GNOME — correlated with missing XBL sign-in prompt and full deadlocks (Entries 27–28). Mouse escaping to the second monitor is the lesser evil.
+4. **Never `--prefer-vk-device` (NVIDIA)** for nested gamescope here — Broken pipe / no launch (earlier session). Leave gamescope on the AMD compositor; PRIME/DXVK still pin the *game* to the 3060.
+5. **`--prefer-output` is a no-op** in nested mode; pick the ultrawide via GNOME Primary + cursor on that display before Play (Entries 19–20).
+6. **Headless fallback** (`Starting headless backend` + `Patching res … → WxH`): intermittent upstream gamescope bug → pillarboxing when patched width &lt; panel width (Entries 31, 37). Workaround: fully quit Steam (tray → Exit), confirm no `steamwebhelper`, relaunch.
+7. **Edits to `localconfig.vdf` only stick if Steam is fully closed** and stays closed until verified; Steam flushes in-memory config over disk on start/stop (Entries 34–35). Use `halo.launch_drifted` / `~/.local/share/halo_fixer/state.json`.
 
 ### Display / GNOME
-7. Laptop **Scale 100%** helps fractional/HiDPI Xwayland issues; it does **not** remove mixed-*resolution* WARNs while 2560×1440 + 5120×1440 are both connected (Entry 38).
-8. `gdctl` showing every monitor Primary is often a **reporting quirk**; trust `monitors.xml` single primary for the current layout (Entry 24).
-9. Keep SpecControlSettings at the **play display's native** mode (e.g. 5120×1440 on DP-2). Leftover non-mode sizes (2560×795 / 2560×1371) reinforce black bars or crash on live Apply — use `#31 native_resolution` / `gamesettings.native_resolution`, then **resolution scale** for lighter frames (Entries 37, 42).
+8. Laptop **Scale 100%** helps fractional/HiDPI Xwayland issues; it does **not** remove mixed-*resolution* WARNs while 2560×1440 + 5120×1440 are both connected (Entry 38).
+9. `gdctl` showing every monitor Primary is often a **reporting quirk**; trust `monitors.xml` single primary for the current layout (Entry 24).
+10. Keep SpecControlSettings at the **play display's native** mode (e.g. 5120×1440 on DP-2). Leftover non-mode sizes (2560×795 / 2560×1371) reinforce black bars or crash on live Apply — use `#31 native_resolution` / `gamesettings.native_resolution`, then **resolution scale** for lighter frames (Entries 37, 42).
 
 ### Controller
-10. **Halo Steam Input = Disable** (`UseSteamControllerConfig=0` under `UserLocalConfigStore/apps/1240440`, *not* the LaunchOptions apps path). Forced On (`2`) / Enable (`1`) correlated with "not picked up"; Disable correlated with working again (Entry 36). Fix: `#28 disable_steam_input`.
-11. VADER4 2.4 GHz dongle still has **chronic USB -71/-32/-75** faults across ports — hardware/RF; wired mode is the isolation test (Entries 30, 32, 36). Steam closed ⇒ Steam won't show the pad even if `/dev/input/js0` exists (Entry 33).
+11. **Halo Steam Input = Disable** (`UseSteamControllerConfig=0` under `UserLocalConfigStore/apps/1240440`, *not* the LaunchOptions apps path). Forced On (`2`) / Enable (`1`) correlated with "not picked up"; Disable correlated with working again (Entry 36). Fix: `#28 disable_steam_input`.
+12. VADER4 2.4 GHz dongle still has **chronic USB -71/-32/-75** faults across ports — hardware/RF; wired mode is the isolation test (Entries 30, 32, 36). Steam closed ⇒ Steam won't show the pad even if `/dev/input/js0` exists (Entry 33).
 
 ### Drivers / GPU
-12. On this Fedora 44 box, **RPM Fusion `akmod-nvidia` 610.43.03** (CUDA UMD 13.3 from `xorg-x11-drv-nvidia-cuda*`) is already current for gaming — no separate CUDA Toolkit needed for Halo/Proton.
-13. Pin Halo to the 3060 via launch env; gamescope compositing on RADV iGPU is expected.
+13. On this Fedora 44 box, **RPM Fusion `akmod-nvidia` 610.43.03** (CUDA UMD 13.3 from `xorg-x11-drv-nvidia-cuda*`) is already current for gaming — no separate CUDA Toolkit needed for Halo/Proton.
+14. Pin Halo to the 3060 via launch env; gamescope compositing on RADV iGPU is expected.
 
 ### Process / HaloFixer hygiene
-14. Fixes must return success when already optimal — never `FAILED` for "nothing to do" (Entry 26).
-15. `--fix` prints diagnosis **before** apply; mid-command WARNs are the pre-state, not proof the fix failed (Entry 35).
-16. After privileged runs, `chown` any root-owned files under the user's Steam/home paths (Entry 14).
-17. Prefer diagnosing with `console-linux.txt` (gamescope backend + EDID patch), `controller.txt`, and `journalctl -k` USB lines before changing more launch flags.
-18. **Laptop Power Mode:** keep **Performance** (not Balanced/Quiet) for Halo on hybrid NVIDIA — Balanced was active during busy-spin lockups and an NVRM 30s GPU thread timeout. HaloFixer reports `sys.power_profile` and can apply `#29 power_profile_performance` (`/sys/firmware/acpi/platform_profile`).
-19. **AC vs battery:** play Halo **plugged in**. Unplugged/battery mode often hard-caps discrete GPU TGP worse than Balanced on AC. HaloFixer reports `sys.ac_power` (WARN when on battery; no software fix — plug the cable in).
-7. **gamescope is optional:** if nested gamescope looks worse than native ultrawide, strip it (`fix.remove_gamescope` / Entry 41) and use in-game resolution + resolution-scale. Do not re-apply `#10 gamescope_cap` just to clear a heavy-display WARN.
+15. Fixes must return success when already optimal — never `FAILED` for "nothing to do" (Entry 26).
+16. `--fix` prints diagnosis **before** apply; mid-command WARNs are the pre-state, not proof the fix failed (Entry 35).
+17. After privileged runs, `chown` any root-owned files under the user's Steam/home paths (Entry 14).
+18. Prefer diagnosing with `console-linux.txt` (gamescope backend + EDID patch), `controller.txt`, and `journalctl -k` USB lines before changing more launch flags.
+19. **Laptop Power Mode:** keep **Performance** (not Balanced/Quiet) for Halo on hybrid NVIDIA — Balanced was active during busy-spin lockups and an NVRM 30s GPU thread timeout. HaloFixer reports `sys.power_profile` and can apply `#29 power_profile_performance` (`/sys/firmware/acpi/platform_profile`).
+20. **AC vs battery:** play Halo **plugged in**. Unplugged/battery mode often hard-caps discrete GPU TGP worse than Balanced on AC. HaloFixer reports `sys.ac_power` (WARN when on battery; no software fix — plug the cable in).
 
 **Outcome:** Standing playbook recorded so the next black-bar / controller / fix-10 regression can be matched to a known entry quickly.
