@@ -48,6 +48,8 @@ CANONICAL_FIX_IDS: tuple[str, ...] = (
     "fix.disable_boot_videos",
     "fix.disable_steam_input",
     "fix.power_profile_performance",
+    "fix.remove_gamescope",
+    "fix.native_resolution",
 )
 
 _FIX_NUMBER: dict[str, int] = {fid: i for i, fid in enumerate(CANONICAL_FIX_IDS, 1)}
@@ -207,6 +209,23 @@ FIX_CATALOG: dict[str, FixCatalogEntry] = {
             "Write performance to /sys/firmware/acpi/platform_profile (sudo). Balanced/"
             "quiet can cap GPU power and contribute to Halo lockups on hybrid NVIDIA."
         ),
+    ),
+    "fix.remove_gamescope": FixCatalogEntry(
+        title="Remove gamescope wrapper from Halo launch options",
+        description=(
+            "Strip gamescope … -- so Halo runs under GNOME directly (keeps GPU pin / "
+            "gamemoderun). Prefer when gamescope upscale/headless looks worse than native."
+        ),
+        requires_steam_closed=True,
+        auto_with_all=False,
+    ),
+    "fix.native_resolution": FixCatalogEntry(
+        title="Restore Spec to a stable native window (scale-capped on heavy UW)",
+        description=(
+            "Set Spec to the play display's native borderless window; on heavy "
+            "ultrawides cap resolution_scale (~60%) — 70%/100% have locked up under Proton."
+        ),
+        requires_steam_closed=True,
     ),
 }
 

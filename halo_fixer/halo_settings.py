@@ -29,6 +29,8 @@ KEY_ALIASES: dict[str, tuple[str, ...]] = {
     "window_position_x": ("window_position_x",),
     "window_position_y": ("window_position_y",),
     "use_cached_window_position": ("use_cached_window_position",),
+    # Halo packs borderless/windowed size as (height << 16) | width
+    "window_size": ("window_size",),
     "hdr": ("hdr_wcg", "hdr_enabled", "enable_hdr", "allow_hdr", "hdr"),
     "fps_min": ("minimum_framerate", "min_framerate", "fps_min", "framerate_minimum"),
     "fps_max": (
@@ -111,6 +113,15 @@ class HaloGraphicsSettings:
     @property
     def window_position_y(self) -> int | None:
         return _as_int(self.mapped.get("window_position_y"))
+
+    @property
+    def window_size(self) -> int | None:
+        return _as_int(self.mapped.get("window_size"))
+
+
+def pack_halo_window_size(width: int, height: int) -> int:
+    """Encode Halo's ``spec_control_window_size`` as ``(height << 16) | width``."""
+    return (int(height) << 16) | int(width)
 
 
 def _as_int(v: Any) -> int | None:
@@ -439,9 +450,10 @@ def recommended_patch_for_window_geometry(
     return patch
 
 
-def _target_display_for_fps(
+def _target_play_display(
     displays: list[dict[str, Any]], preferred_output: str | None
 ) -> dict[str, Any] | None:
+    """Display Halo is expected to run on (GPU-wired connector, else primary)."""
     if not displays:
         return None
     if preferred_output:
@@ -449,6 +461,123 @@ def _target_display_for_fps(
         if match:
             return match
     return next((d for d in displays if d.get("primary")), displays[0])
+
+
+def _target_display_for_fps(
+    displays: list[dict[str, Any]], preferred_output: str | None
+) -> dict[str, Any] | None:
+    return _target_play_display(displays, preferred_output)
+
+
+# Heavy 32:9 panels (e.g. 5120×1440) under Proton+DXVK on mid laptop GPUs:
+# full-native and even ~70% scale have busy-spin locked without gamescope.
+# Keep the *window* at native (fills the panel, no black bars) but cap render
+# scale hard.
+#
+# Halo's Borderless Fullscreen toggle is ``spec_control_window_mode``:
+#   0 = windowed (borderless unchecked)
+#   1 = borderless fullscreen (checked)
+STABLE_HEAVY_ULTRAWIDE_SCALE = 60
+HALO_WINDOW_MODE_BORDERLESS = 1
+
+
+def stable_resolution_scale_cap(width: int, height: int) -> int | None:
+    """Max recommended Halo resolution_scale for this native panel, or None."""
+    if width <= 0 or height <= 0:
+        return None
+    if width >= 5120 or width * height >= 5120 * 1440:
+        return STABLE_HEAVY_ULTRAWIDE_SCALE
+    return None
+
+
+def mismatched_native_resolution(
+    settings: HaloGraphicsSettings,
+    displays: list[dict[str, Any]],
+    *,
+    preferred_output: str | None = None,
+) -> tuple[int, int, dict[str, Any]] | None:
+    """Detect Spec geometry/scale that isn't a stable match for the play display.
+
+    Live resolution cycling under Proton/DXVK often leaves non-mode sizes
+    (e.g. 2560×1371 / 5120×1371), windowed-instead-of-borderless, or too-high
+    scale on a heavy ultrawide — which then crash or busy-spin. Returns
+    (current_w, current_h, target) when a restore is warranted, else None.
+    """
+    w, h = settings.width, settings.height
+    if not w or not h:
+        return None
+    target = _target_play_display(displays, preferred_output)
+    if not target:
+        return None
+    tw = int(target.get("width") or 0)
+    th = int(target.get("height") or 0)
+    if tw <= 0 or th <= 0:
+        return None
+    if (w, h) != (tw, th):
+        return w, h, target
+    stored = settings.window_size
+    if stored is not None and stored != pack_halo_window_size(tw, th):
+        return w, h, target
+    if "window_mode" in settings.mapped:
+        mode = _as_int(settings.mapped.get("window_mode"))
+        if mode is not None and mode != HALO_WINDOW_MODE_BORDERLESS:
+            return w, h, target
+    cap = stable_resolution_scale_cap(tw, th)
+    if cap is not None and "resolution_scale" in settings.mapped:
+        scale = _as_int(settings.mapped.get("resolution_scale"))
+        if scale is not None and scale > cap:
+            return w, h, target
+    return None
+
+
+def recommended_patch_for_native_resolution(
+    settings: HaloGraphicsSettings,
+    displays: list[dict[str, Any]],
+    *,
+    preferred_output: str | None = None,
+) -> dict[str, Any]:
+    """Restore native borderless window; hard-cap scale on heavy ultrawides."""
+    result = mismatched_native_resolution(
+        settings, displays, preferred_output=preferred_output
+    )
+    if not result:
+        return {}
+    _, _, target = result
+    tw = int(target["width"])
+    th = int(target["height"])
+    patch: dict[str, Any] = {}
+    if settings.width != tw and "resolution_width" in settings.mapped:
+        patch["resolution_width"] = tw
+    if settings.height != th and "resolution_height" in settings.mapped:
+        patch["resolution_height"] = th
+    packed = pack_halo_window_size(tw, th)
+    if "window_size" in settings.mapped and settings.window_size != packed:
+        patch["window_size"] = packed
+    if "window_position_x" in settings.mapped and settings.window_position_x not in (0, None):
+        patch["window_position_x"] = 0
+    if "window_position_y" in settings.mapped and settings.window_position_y not in (0, None):
+        patch["window_position_y"] = 0
+    if "use_cached_window_position" in settings.mapped:
+        cached = _as_int(settings.mapped.get("use_cached_window_position"))
+        if cached not in (0, None):
+            patch["use_cached_window_position"] = 0
+    if (settings.width, settings.height) != (tw, th):
+        if "window_position_x" in settings.mapped:
+            patch["window_position_x"] = 0
+        if "window_position_y" in settings.mapped:
+            patch["window_position_y"] = 0
+        if "use_cached_window_position" in settings.mapped:
+            patch["use_cached_window_position"] = 0
+    if "window_mode" in settings.mapped:
+        mode = _as_int(settings.mapped.get("window_mode"))
+        if mode is None or mode != HALO_WINDOW_MODE_BORDERLESS:
+            patch["window_mode"] = HALO_WINDOW_MODE_BORDERLESS
+    cap = stable_resolution_scale_cap(tw, th)
+    if cap is not None and "resolution_scale" in settings.mapped:
+        scale = _as_int(settings.mapped.get("resolution_scale"))
+        if scale is None or scale > cap:
+            patch["resolution_scale"] = cap
+    return patch
 
 
 def mismatched_fps_cap(

@@ -324,7 +324,12 @@ def run_checks(ctx: DiagnosisContext) -> None:
                 section=SECTION,
                 severity=Severity.WARN,
                 message="5K-class display detected — native Halo resolution will be very heavy under Proton",
-                details="Cap internal resolution (gamescope 1440p→native or lower in-game settings).",
+                details=(
+                    "Prefer lowering Halo's in-game resolution scale (or a matching-aspect "
+                    "lower resolution) first. gamescope is optional and has looked worse on "
+                    "some hybrid setups (headless EDID / soft upscale) — only use "
+                    "fix.gamescope_cap if you explicitly want that wrapper back."
+                ),
                 fix_id="fix.gamescope_cap",
             )
         )

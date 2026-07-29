@@ -10,8 +10,10 @@ from halo_fixer.halo_settings import (
     apply_patch,
     load_settings,
     mismatched_fps_cap,
+    mismatched_native_resolution,
     recommended_patch_for_fps_cap,
     recommended_patch_for_heavy_display,
+    recommended_patch_for_native_resolution,
     recommended_patch_for_window_geometry,
     stale_window_geometry,
 )
@@ -110,6 +112,53 @@ def register(ctx: DiagnosisContext) -> None:
                     "Borderless mode silently placing or sizing the window off-screen."
                 ),
                 apply=apply_window_geometry,
+                requires_steam_closed=True,
+            )
+        )
+
+    if "fix.native_resolution" in needed:
+
+        def apply_native_resolution() -> tuple[bool, str]:
+            running = steam_or_halo_running()
+            if running:
+                return False, f"Close Steam/Halo first (running: {', '.join(running)})"
+            path_str = ctx.meta.get("spec_control_path")
+            if not path_str:
+                return False, "SpecControlSettings.json path unknown"
+            path = Path(path_str)
+            if not path.is_file():
+                return False, f"Missing {path}"
+            displays = ctx.meta.get("displays") or []
+            preferred_output = ctx.meta.get("gamescope_preferred_output")
+            settings = load_settings(path.parent)
+            patch = ctx.meta.get("native_resolution_patch")
+            if not patch:
+                if not mismatched_native_resolution(
+                    settings, displays, preferred_output=preferred_output
+                ):
+                    return True, "Already fine — Spec resolution matches the play display"
+                patch = recommended_patch_for_native_resolution(
+                    settings, displays, preferred_output=preferred_output
+                )
+            if not patch:
+                return True, "Already fine — no recognized patchable keys needed changing"
+            print(f"  patch => {patch}")
+            _backup(path)
+            ok, msg, applied = apply_patch(path, patch)
+            return ok, msg if ok else msg
+
+        ctx.register_fix(
+            Fix(
+                id="fix.native_resolution",
+                title="Restore Spec to a stable native window (scale-capped on heavy UW)",
+                description=(
+                    "Backs up SpecControlSettings.json and sets windowed resolution "
+                    "(plus packed window_size and position) to the play display's native "
+                    "mode, enables Borderless Fullscreen (window_mode=1). On heavy "
+                    "ultrawides (e.g. 5120×1440), also caps resolution_scale to ~60% so "
+                    "the panel fills without full-pixel lockups under Proton."
+                ),
+                apply=apply_native_resolution,
                 requires_steam_closed=True,
             )
         )

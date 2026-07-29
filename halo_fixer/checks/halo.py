@@ -458,6 +458,26 @@ def run_checks(ctx: DiagnosisContext) -> None:
     if "gamescope" in launch:
         ctx.meta["gamescope_active"] = True
         ctx.meta.setdefault("gamescope_internal_capped", True)
+        ctx.add(
+            CheckResult(
+                id="halo.gamescope_optional_remove",
+                section=SECTION,
+                severity=Severity.INFO,
+                message=(
+                    "gamescope wrapper is active — optional: remove it if upscale/headless "
+                    "looks worse than native GNOME borderless"
+                ),
+                details=(
+                    "On this hybrid setup gamescope has also fallen back to its headless "
+                    "backend (pillarboxing / wrong EDID size) and contributed to heavy "
+                    "GPU load. If the image quality isn't worth it, apply "
+                    "fix.remove_gamescope and set Halo's in-game resolution to the "
+                    "ultrawide native (e.g. 5120×1440), using resolution scale to tame "
+                    "GPU load instead of an external compositor."
+                ),
+                fix_id="fix.remove_gamescope",
+            )
+        )
         if multi_monitor and preferred_output:
             ctx.add(
                 CheckResult(
@@ -558,15 +578,27 @@ def run_checks(ctx: DiagnosisContext) -> None:
                         fix_id="fix.gamescope_cap",
                     )
                 )
-    # High-res without gamescope
+    # High-res without gamescope — native is a valid path; gamescope is optional.
     elif ctx.meta.get("has_5k") or ctx.meta.get("has_4k"):
         if ctx.meta.get("session_type") == "wayland":
             ctx.add(
                 CheckResult(
                     id="halo.gamescope",
                     section=SECTION,
-                    severity=Severity.WARN,
-                    message="High-res Wayland display without gamescope resolution cap in launch options",
+                    severity=Severity.INFO,
+                    message=(
+                        "High-res Wayland display without gamescope — native Halo "
+                        "resolution is fine; use in-game resolution scale if GPU-bound"
+                    ),
+                    details=(
+                        "gamescope is optional here. Prefer native borderless/fullscreen on "
+                        "the ultrawide (e.g. 5120×1440) with PRIME/DXVK pin already set. "
+                        "If frames are too heavy, lower Halo's resolution-scale slider "
+                        "(or pick a matching-aspect lower resolution in-game) rather than "
+                        "re-adding gamescope solely for a pixel cap — gamescope headless/"
+                        "upscale has looked worse on this machine. fix.gamescope_cap remains "
+                        "available if you want that wrapper back."
+                    ),
                     fix_id="fix.gamescope_cap",
                 )
             )

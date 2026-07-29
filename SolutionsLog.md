@@ -674,6 +674,86 @@ Steam's `controller.txt` for the same session matches that UI change: `Opted-in 
 
 ---
 
+
+## Entry 41 — Dropped gamescope; run Halo native under GNOME instead
+
+**Encountered:** User: gamescope resolution path doesn't look great — remove the gamescope approach and solve resolution another way.
+
+**Change (Steam closed):**
+1. Launch options stripped to no gamescope wrapper:  
+   `unset SDL_VIDEODRIVER; … DXVK_HDR=0 gamemoderun %command%` (kept NVIDIA PRIME/DXVK pin).
+2. SpecControlSettings resolution set to native ultrawide **5120×1440**.
+3. Recorded via `state_store` as `manual.remove_gamescope`.
+
+**App support:**
+- New optional fix **`#30 remove_gamescope`** (`auto_with_all=False`) — strips `gamescope … --` while keeping pin/gamemode.
+- INFO when gamescope is present offering that fix.
+- Softened `halo.gamescope` (no gamescope on 4K/5K Wayland) from WARN → **INFO**: native + in-game resolution scale is a first-class path.
+- Softened `display.5k` details to prefer in-game scale first; gamescope optional.
+
+**How to play without gamescope:** GNOME Primary = DP-2, plug AC, Performance power mode, Steam Input Disabled, in-game **5120×1440** (or lower matching 32:9) and use **resolution scale** if the 3060 struggles. Mouse may escape to the laptop panel on multi-monitor (Entry 17 tradeoff).
+
+**Outcome:** ✅ Live config de-gamescope'd. Awaiting user playtest for image quality vs lockups.
+
+---
+
+## Entry 42 — Codify native Spec resolution restore as `#31 native_resolution`
+
+**Encountered:** After dropping gamescope, adjusting resolution in Halo's menu crashed a couple of times. Investigation found clean Steam exits (`exit -1`), a Halo dump with `CreateReservedResource` / `HR=0x80004005` near VRAM budget, and Spec left on a non-mode size (**2560×1371**, window at (−4, 39)). A one-off script restored **5120×1440**, but that was not yet a HaloFixer fix.
+
+**Fix:** Added permanent check/fix:
+
+1. `mismatched_native_resolution()` / `recommended_patch_for_native_resolution()` / `pack_halo_window_size()` in `halo_fixer/halo_settings.py` — target display is the GPU-wired connector when known (`gamescope_preferred_output`), else primary; packs Halo's `window_size` as `(height << 16) | width`.
+2. `gamesettings.native_resolution` WARN when Spec WxH (or packed size) doesn't match that native mode.
+3. Catalog **`#31 native_resolution`** — backs up Spec and restores resolution + `window_size` + position `(0,0)`.
+
+**Outcome:** ✅ In the app as `halo-fixer --fix 31` / `--fix native_resolution`. Prefer resolution-scale afterward instead of cycling presets live.
+
+---
+
+## Entry 43 — Stable native baseline (no gamescope); compared to Entry 22 gamescope-good
+
+**Encountered:** After lockups at full-native / ~70% scale without gamescope, then terrible PRIME present performance, a lighter native Spec stack proved **stable** (user confirmed). Also asked to compare this to the last end-to-end good **gamescope** checkpoint (Entry 22 / restored Entry 29–37 string).
+
+### Live stable config (2026-07-29 evening)
+
+**Launch options (no gamescope):**
+```
+unset SDL_VIDEODRIVER; __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia DXVK_FILTER_DEVICE_NAME="RTX 3060" DXVK_HDR=0 gamemoderun %command%
+```
+
+**SpecControlSettings (essentials):**
+- `window_mode=1` (Borderless Fullscreen — **not** `0`/windowed)
+- `windowed_display_resolution` **5120×1440**
+- `resolution_scale` ~**54**
+- `target_framerate` / `minimum_framerate` **60**
+- Low textures/shaders/shadows; AO Medium; UI scale 100
+- Power: **performance** + **AC**; Proton **9**; Steam Input **Disabled** for Halo
+
+**App changes this arc:** `#30 remove_gamescope`, `#31 native_resolution` (restore native borderless + scale cap; `window_mode` mapping corrected to `1`=borderless), soft gamescope WARN→INFO, Entry 42 scale policy refined after 70% still locked (cap ~50–60%).
+
+### Diff vs Entry 22 gamescope-good (similarities & deltas)
+
+| Piece | Entry 22 (gamescope-good) | Now (native-stable) | Same? |
+|-------|--------------------------|---------------------|-------|
+| GPU pin PRIME + `DXVK_FILTER_DEVICE_NAME="RTX 3060"` | yes | yes | ✅ |
+| `DXVK_HDR=0` | yes | yes | ✅ |
+| `unset SDL_VIDEODRIVER` + `gamemoderun` | yes | yes | ✅ |
+| Proton 9 on hybrid | yes | yes | ✅ |
+| Spec window **5120×1440** | yes (aligned with gamescope) | yes | ✅ |
+| Present / compositor path | **gamescope** nested `-w/-W 5120×1440 -f` | **GNOME/Xwayland** direct | ❌ |
+| Internal pixel load | full native through gamescope | native window + **~54%** scale | ❌ (scale is the substitute for gamescope's lighter present path) |
+| FPS cap | **120** (Entry 23, matched DP-2) | **60** | ❌ |
+| `--force-grab-cursor` | yes in Entry 22/29; later removed after hangs (27–28) | n/a (no gamescope) | — |
+| Graphics preset weight | medium-ish / uncapped scale | **Low** (+ AO Medium) | ❌ |
+| Power / AC / Steam Input Disable | not required yet at Entry 22 | required later lessons | later ✅ |
+
+**Read-out:** The shared spine is still **pin 3060 + HDR off + gamemode + Proton 9 + Spec at 5120×1440 borderless**. What changed is the **present path**: gamescope absorbed the ultrawide present/compositor work so full-native internal was viable; without it, Mutter/PRIME must composite 5120×1440 every frame, so stability required **much lower render scale + FPS 60 + Low settings**. Do not treat `#10 gamescope_cap`'s 2560×720 internal as the Entry 22 twin — that was a regression. If gamescope returns, prefer Entry 22 **full-native** `-w/-W 5120×1440` (no `--force-grab-cursor`), not the half-cap.
+
+**Outcome:** ✅ User-confirmed stable native baseline recorded. ✅ Similarities to Entry 22 isolated to launch env + Spec WxH/borderless; performance budget now carried by scale/FPS/quality instead of gamescope.
+
+---
+
 ## Standing lessons (playbook for this machine)
 
 Distilled rules from Entries 0–38 that keep biting us. Prefer these over re-deriving from scratch.
@@ -682,6 +762,7 @@ Distilled rules from Entries 0–38 that keep biting us. Prefer these over re-de
 1. **Confirmed-good baseline (Entry 22):** full-native ultrawide  
    `gamescope -w 5120 -h 1440 -W 5120 -H 1440 -f --` + NVIDIA PRIME/DXVK pin + `DXVK_HDR=0` + `gamemoderun`.  
    Do **not** re-apply `fix.gamescope_cap` (#10) blindly — it rewrites to **2560×720** internal and regresses the proven full-screen setup (Entries 33, 37).
+7. **Native-stable baseline (Entry 43):** no gamescope; same GPU pin/HDR/gamemode/Proton9; Spec borderless (`window_mode=1`) 5120×1440 @ ~54% scale, FPS 60, Low settings. Use this when gamescope look/headless is worse; do not flip resolution/borderless live.
 2. **Avoid `--force-grab-cursor`** on nested Wayland under GNOME — correlated with missing XBL sign-in prompt and full deadlocks (Entries 27–28). Mouse escaping to the second monitor is the lesser evil.
 3. **Never `--prefer-vk-device` (NVIDIA)** for nested gamescope here — Broken pipe / no launch (earlier session). Leave gamescope on the AMD compositor; PRIME/DXVK still pin the *game* to the 3060.
 4. **`--prefer-output` is a no-op** in nested mode; pick the ultrawide via GNOME Primary + cursor on that display before Play (Entries 19–20).
@@ -691,7 +772,7 @@ Distilled rules from Entries 0–38 that keep biting us. Prefer these over re-de
 ### Display / GNOME
 7. Laptop **Scale 100%** helps fractional/HiDPI Xwayland issues; it does **not** remove mixed-*resolution* WARNs while 2560×1440 + 5120×1440 are both connected (Entry 38).
 8. `gdctl` showing every monitor Primary is often a **reporting quirk**; trust `monitors.xml` single primary for the current layout (Entry 24).
-9. Keep SpecControlSettings resolution aligned with the gamescope internal size you actually want (5120×1440 when running full native) — leftover **2560×795** reinforces black bars (Entry 37).
+9. Keep SpecControlSettings at the **play display's native** mode (e.g. 5120×1440 on DP-2). Leftover non-mode sizes (2560×795 / 2560×1371) reinforce black bars or crash on live Apply — use `#31 native_resolution` / `gamesettings.native_resolution`, then **resolution scale** for lighter frames (Entries 37, 42).
 
 ### Controller
 10. **Halo Steam Input = Disable** (`UseSteamControllerConfig=0` under `UserLocalConfigStore/apps/1240440`, *not* the LaunchOptions apps path). Forced On (`2`) / Enable (`1`) correlated with "not picked up"; Disable correlated with working again (Entry 36). Fix: `#28 disable_steam_input`.
@@ -708,5 +789,6 @@ Distilled rules from Entries 0–38 that keep biting us. Prefer these over re-de
 17. Prefer diagnosing with `console-linux.txt` (gamescope backend + EDID patch), `controller.txt`, and `journalctl -k` USB lines before changing more launch flags.
 18. **Laptop Power Mode:** keep **Performance** (not Balanced/Quiet) for Halo on hybrid NVIDIA — Balanced was active during busy-spin lockups and an NVRM 30s GPU thread timeout. HaloFixer reports `sys.power_profile` and can apply `#29 power_profile_performance` (`/sys/firmware/acpi/platform_profile`).
 19. **AC vs battery:** play Halo **plugged in**. Unplugged/battery mode often hard-caps discrete GPU TGP worse than Balanced on AC. HaloFixer reports `sys.ac_power` (WARN when on battery; no software fix — plug the cable in).
+7. **gamescope is optional:** if nested gamescope looks worse than native ultrawide, strip it (`fix.remove_gamescope` / Entry 41) and use in-game resolution + resolution-scale. Do not re-apply `#10 gamescope_cap` just to clear a heavy-display WARN.
 
 **Outcome:** Standing playbook recorded so the next black-bar / controller / fix-10 regression can be matched to a known entry quickly.

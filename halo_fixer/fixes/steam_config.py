@@ -584,6 +584,38 @@ def register(ctx: DiagnosisContext) -> None:
             )
         )
 
+    if "fix.remove_gamescope" in needed:
+
+        def apply_remove_gamescope() -> tuple[bool, str]:
+            if "gamescope" not in current:
+                return True, "Already no gamescope wrapper in Halo launch options"
+            cleaned = _strip_gamescope_wrapper(current)
+            # Rebuild a clean pin + gamemode line without stacking leftovers.
+            opts = _merge_launch_options(
+                cleaned,
+                "unset SDL_VIDEODRIVER; " + _base_launch(ctx),
+            )
+            # Prefer keeping an existing GPU pin / DXVK_HDR from cleaned rather than
+            # wiping them — _merge_launch_options already preserves unrelated env.
+            print(f"  LaunchOptions => {opts}")
+            return _set_launch_options(steam.root, opts, fix_id="fix.remove_gamescope")
+
+        ctx.register_fix(
+            Fix(
+                id="fix.remove_gamescope",
+                title="Remove gamescope wrapper from Halo launch options",
+                description=(
+                    "Strips the gamescope … -- wrapper so Halo runs as a normal nested "
+                    "window under GNOME (keeps PRIME/DXVK pin, DXVK_HDR, gamemoderun). "
+                    "Use when gamescope headless/upscale looks worse than native "
+                    "borderless on the ultrawide."
+                ),
+                apply=apply_remove_gamescope,
+                requires_steam_closed=True,
+                auto_with_all=False,
+            )
+        )
+
     if "fix.gamemode_stage" in needed or (
         ctx.meta.get("gamemode") and "fix.gamemode" not in needed
     ):

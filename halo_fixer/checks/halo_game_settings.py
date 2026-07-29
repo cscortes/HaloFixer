@@ -9,8 +9,10 @@ from halo_fixer.halo_settings import (
     is_ultrawide,
     load_settings,
     mismatched_fps_cap,
+    mismatched_native_resolution,
     recommended_patch_for_fps_cap,
     recommended_patch_for_heavy_display,
+    recommended_patch_for_native_resolution,
     recommended_patch_for_window_geometry,
     stale_window_geometry,
     summary_lines,
@@ -165,6 +167,40 @@ def run_checks(ctx: DiagnosisContext) -> None:
 
     displays = ctx.meta.get("displays") or []
     preferred_output = ctx.meta.get("gamescope_preferred_output")
+    native_mismatch = mismatched_native_resolution(
+        settings, displays, preferred_output=preferred_output
+    )
+    if native_mismatch:
+        cur_w, cur_h, target = native_mismatch
+        tw = int(target["width"])
+        th = int(target["height"])
+        target_name = target.get("name", "the display you play on")
+        ctx.add(
+            CheckResult(
+                id="gamesettings.native_resolution",
+                section=SECTION,
+                severity=Severity.WARN,
+                message=(
+                    f"In-game resolution {cur_w}x{cur_h} does not match "
+                    f"{target_name}'s native {tw}x{th}"
+                ),
+                details=(
+                    "Halo caches windowed/borderless size in SpecControlSettings.json. "
+                    "Cycling resolutions in-menu under Proton/DXVK often leaves a "
+                    "non-mode size (e.g. 2560×1371) — and full-native / even ~70% scale "
+                    "on a heavy ultrawide (5120×1440) has busy-spin locked this hybrid "
+                    "NVIDIA setup without gamescope. Prefer a native window at "
+                    "resolution scale ≤~60%, with Borderless Fullscreen enabled "
+                    "(window_mode=1; 0 is windowed), and don't flip resolution "
+                    "presets live."
+                ),
+                fix_id="fix.native_resolution",
+            )
+        )
+        ctx.meta["native_resolution_patch"] = recommended_patch_for_native_resolution(
+            settings, displays, preferred_output=preferred_output
+        )
+
     fps_mismatch = mismatched_fps_cap(settings, displays, preferred_output=preferred_output)
     if fps_mismatch:
         cap, target, other_match = fps_mismatch
@@ -214,7 +250,6 @@ def run_checks(ctx: DiagnosisContext) -> None:
                 )
             )
 
-    displays = ctx.meta.get("displays") or []
     geometry_reasons = stale_window_geometry(settings, displays)
     if geometry_reasons:
         ctx.add(

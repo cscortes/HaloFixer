@@ -9,7 +9,14 @@ from halo_fixer import vdf_util
 from halo_fixer.display_util import classify_resolution
 from halo_fixer.fixes.intro_videos import BOOT_VIDEO_NAMES, boot_video_status
 from halo_fixer.gpu_util import GpuDevice, recommend_gpu
-from halo_fixer.halo_settings import apply_patch, load_settings, recommended_patch_for_heavy_display
+from halo_fixer.halo_settings import (
+    apply_patch,
+    load_settings,
+    mismatched_native_resolution,
+    pack_halo_window_size,
+    recommended_patch_for_heavy_display,
+    recommended_patch_for_native_resolution,
+)
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -152,3 +159,148 @@ def test_ultrawide_resolution_not_crushed_to_16x9(tmp_path: Path) -> None:
     patch = recommended_patch_for_heavy_display(settings)
     assert "resolution_width" not in patch
     assert "resolution_height" not in patch
+
+
+def test_pack_halo_window_size() -> None:
+    assert pack_halo_window_size(5120, 1440) == (1440 << 16) | 5120
+    assert pack_halo_window_size(2560, 1371) == 89852416
+
+
+def test_native_resolution_restore(tmp_path: Path) -> None:
+    """Bogus leftover Spec size must restore to the play display's native mode."""
+    settings_dir = tmp_path / "Settings"
+    settings_dir.mkdir()
+    path = settings_dir / "SpecControlSettings.json"
+    path.write_text(
+        json.dumps(
+            {
+                "spec_control_windowed_display_resolution_x": {"version": 0, "value": 2560},
+                "spec_control_windowed_display_resolution_y": {"version": 0, "value": 1371},
+                "spec_control_window_size": {"version": 0, "value": 89852416},
+                "spec_control_window_position_x": {"version": 0, "value": -4},
+                "spec_control_window_position_y": {"version": 0, "value": 39},
+                "spec_control_use_cached_window_position": {"version": 0, "value": 0},
+                "spec_control_resolution_scale": {"version": 0, "value": 100},
+            }
+        ),
+        encoding="utf-8",
+    )
+    settings = load_settings(settings_dir)
+    displays = [
+        {"name": "eDP-1", "width": 2560, "height": 1440, "primary": False, "refresh_hz": 165},
+        {"name": "DP-2", "width": 5120, "height": 1440, "primary": True, "refresh_hz": 120},
+    ]
+    mismatch = mismatched_native_resolution(settings, displays)
+    assert mismatch is not None
+    assert mismatch[0:2] == (2560, 1371)
+    assert mismatch[2]["name"] == "DP-2"
+
+    patch = recommended_patch_for_native_resolution(settings, displays)
+    assert patch["resolution_width"] == 5120
+    assert patch["resolution_height"] == 1440
+    assert patch["window_size"] == pack_halo_window_size(5120, 1440)
+    assert patch["window_position_x"] == 0
+    assert patch["window_position_y"] == 0
+    assert patch["resolution_scale"] == 60
+
+    ok, msg, applied = apply_patch(path, patch)
+    assert ok, msg
+    reloaded = json.loads(path.read_text(encoding="utf-8"))
+    assert reloaded["spec_control_windowed_display_resolution_x"]["value"] == 5120
+    assert reloaded["spec_control_windowed_display_resolution_y"]["value"] == 1440
+    assert reloaded["spec_control_window_size"]["value"] == pack_halo_window_size(5120, 1440)
+    assert reloaded["spec_control_window_position_x"]["value"] == 0
+    assert reloaded["spec_control_resolution_scale"]["value"] == 60
+    assert mismatched_native_resolution(load_settings(settings_dir), displays) is None
+
+
+def test_native_resolution_caps_scale_on_heavy_ultrawide(tmp_path: Path) -> None:
+    settings_dir = tmp_path / "Settings"
+    settings_dir.mkdir()
+    (settings_dir / "SpecControlSettings.json").write_text(
+        json.dumps(
+            {
+                "spec_control_windowed_display_resolution_x": {"version": 0, "value": 5120},
+                "spec_control_windowed_display_resolution_y": {"version": 0, "value": 1440},
+                "spec_control_window_size": {
+                    "version": 0,
+                    "value": pack_halo_window_size(5120, 1440),
+                },
+                "spec_control_resolution_scale": {"version": 0, "value": 100},
+                "spec_control_window_mode": {"version": 0, "value": 1},
+            }
+        ),
+        encoding="utf-8",
+    )
+    settings = load_settings(settings_dir)
+    displays = [
+        {"name": "DP-2", "width": 5120, "height": 1440, "primary": True, "refresh_hz": 120},
+    ]
+    assert mismatched_native_resolution(settings, displays) is not None
+    patch = recommended_patch_for_native_resolution(settings, displays)
+    assert patch == {"resolution_scale": 60}
+
+
+def test_native_resolution_enables_borderless(tmp_path: Path) -> None:
+    """Halo window_mode 0 = windowed; 1 = Borderless Fullscreen."""
+    settings_dir = tmp_path / "Settings"
+    settings_dir.mkdir()
+    (settings_dir / "SpecControlSettings.json").write_text(
+        json.dumps(
+            {
+                "spec_control_windowed_display_resolution_x": {"version": 0, "value": 5120},
+                "spec_control_windowed_display_resolution_y": {"version": 0, "value": 1440},
+                "spec_control_window_size": {
+                    "version": 0,
+                    "value": pack_halo_window_size(5120, 1440),
+                },
+                "spec_control_resolution_scale": {"version": 0, "value": 50},
+                "spec_control_window_mode": {"version": 0, "value": 0},
+            }
+        ),
+        encoding="utf-8",
+    )
+    settings = load_settings(settings_dir)
+    displays = [
+        {"name": "DP-2", "width": 5120, "height": 1440, "primary": True, "refresh_hz": 120},
+    ]
+    assert mismatched_native_resolution(settings, displays) is not None
+    patch = recommended_patch_for_native_resolution(settings, displays)
+    assert patch == {"window_mode": 1}
+
+
+def test_native_resolution_honors_preferred_output(tmp_path: Path) -> None:
+    settings_dir = tmp_path / "Settings"
+    settings_dir.mkdir()
+    (settings_dir / "SpecControlSettings.json").write_text(
+        json.dumps(
+            {
+                "spec_control_windowed_display_resolution_x": {"version": 0, "value": 5120},
+                "spec_control_windowed_display_resolution_y": {"version": 0, "value": 1440},
+                "spec_control_window_size": {
+                    "version": 0,
+                    "value": pack_halo_window_size(5120, 1440),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    settings = load_settings(settings_dir)
+    displays = [
+        {"name": "eDP-1", "width": 2560, "height": 1440, "primary": True, "refresh_hz": 165},
+        {"name": "DP-2", "width": 5120, "height": 1440, "primary": False, "refresh_hz": 120},
+    ]
+    # Primary is laptop, but GPU-wired preferred output is the ultrawide — already match.
+    assert (
+        mismatched_native_resolution(settings, displays, preferred_output="DP-2") is None
+    )
+    # Against primary alone this would look fine too only if we used primary; force
+    # preferred laptop to prove selector works.
+    mismatch = mismatched_native_resolution(settings, displays, preferred_output="eDP-1")
+    assert mismatch is not None
+    assert mismatch[2]["name"] == "eDP-1"
+    patch = recommended_patch_for_native_resolution(
+        settings, displays, preferred_output="eDP-1"
+    )
+    assert patch["resolution_width"] == 2560
+    assert patch["resolution_height"] == 1440
