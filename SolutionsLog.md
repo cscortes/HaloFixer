@@ -764,15 +764,82 @@ Do **not** treat `#10 gamescope_cap`'s **2560×720** internal as the Entry 22 tw
 
 ---
 
+## Entry 44 — NVIDIA PowerMizer + GameMode checks/fix in HaloFixer
+
+**Encountered:** User asked whether NVIDIA settings / PowerMizer were worth encoding in the app after the native-stable baseline (Entry 43). Live machine showed `GPUPowerMizerMode=0` (Adaptive) while `nvidia-powerd` was already active; userspace `nvidia-smi -pl` is blocked on this laptop GPU.
+
+**Fix:** Added:
+
+1. `halo_fixer/nvidia_util.py` — query/set PowerMizer via `nvidia-settings`, merge `~/.config/gamemode.ini` (`nv_powermizer_mode=1`, `apply_gpu_optimisations=accept-responsibility`), report `nvidia-powerd`.
+2. Checks `gpu.nvidia_powermizer` / `gpu.nvidia_powerd` in `checks/gpu.py`.
+3. Catalog **`#32 nvidia_powermizer_max`** — session Prefer Maximum + GameMode pin so `gamemoderun` re-applies for Halo.
+
+**Follow-up:** On this RTX 3060 Laptop + driver 610, `nvidia-settings -a GPUPowerMizerMode=1` prints "assigned value 1" but readback stays **Adaptive (0)** — NV-CONTROL PowerMizer is a no-op under fine-grained Dynamic Power Management. Fix `#32` now treats GameMode pin as success in that case (no false FAILED), and the check is INFO when GameMode already requests mode 1. Real headroom remains Performance + AC + `nvidia-powerd`.
+
+**Outcome:** ✅ Encoded (with laptop NV-CONTROL no-op handled).
+
+---
+
+## Entry 45 — Lockup ~18:00: PowerMizer never applied (GameMode ignored user `~/.config` `[gpu]`)
+
+**Encountered:** User: Halo locked up (~7 min session ~17:59→18:07); asked if PowerMizer kicked in.
+
+**Answer: No.** Evidence:
+
+1. At **17:57:01** (before launch) `gamemoded` logged repeatedly:
+   `The [gpu] config section is not configurable from unsafe config files!`
+   `Consider moving this option to /etc/gamemode.ini`
+   for `apply_gpu_optimisations`, `nv_powermizer_mode`, and `gpu_device`.
+2. HaloFixer `#32` had written Prefer Maximum only to **`~/.config/gamemode.ini`** — GameMode treats that as unsafe and **ignores** `[gpu]` there. `/etc/gamemode.ini` did not exist.
+3. Live `GPUPowerMizerMode` still **0 (Adaptive)** after the session; process already gone by check time.
+
+**App change:** `#32` / `ensure_gamemode_powermizer` now writes **`/etc/gamemode.ini` via `sudo tee`**, strips misleading user `[gpu]`, and `gpu.nvidia_powermizer` WARNs when the pin is user-only / ineffective. Note: even with `/etc`, NV-CONTROL Prefer Maximum may still no-op on this laptop (Entry 44); Performance + AC + `nvidia-powerd` remain the real headroom levers.
+
+**Outcome:** ✅ Lockup not caused by PowerMizer engaging (it never did). ✅ Fix path corrected to `/etc`.
+
+---
+
+## Entry 46 — Lockup again ~5 min after `/etc` PowerMizer pin (busy-spin, not PowerMizer)
+
+**Encountered:** User locked up again (~18:16 launch → ~18:21 report). `/etc/gamemode.ini` was already written at 18:12 (`nv_powermizer_mode=1`).
+
+**Findings:**
+
+1. GameMode **no longer** logged unsafe `[gpu]` ignore — system pin is accepted.
+2. Live `GPUPowerMizerMode` still **0 (Adaptive)** — GameMode's NV-CONTROL apply also no-ops on this laptop (same as `nvidia-settings`).
+3. Hang signature: `HaloInfinite.exe` ~277% CPU, GPU **100%/100%** util, **~4.2 GiB** VRAM, **~50 W** / ~1300 MHz at P0, 87 °C — classic busy-spin / present hang, not a PowerMizer engagement. DumpTool started empty. No fresh NVRM 30s timeout in this window.
+4. Spec still Entry 43 baseline: borderless 5120×1440, scale 54%, FPS 60, Low. Performance + AC + `nvidia-powerd` OK.
+5. Hung process killed; GPU memory dropped ~4.2 GiB → ~0.1 GiB.
+
+**Conclusion:** PowerMizer pin is fixed as far as config goes and is **not** the lockup cause (and cannot force Prefer Maximum here anyway). Native PRIME + full UW @ 54% is still locking after a few minutes — next levers are lighter Spec (lower scale / matching-aspect lower WxH) or retry Entry 22 full-native gamescope path.
+
+**Outcome:** ✅ Process cleared. ⏳ Pixel-budget / present-path change still needed for stability.
+
+---
+
+## Entry 47 — Restore Entry 22 full-native gamescope after native PRIME busy-spins
+
+**Encountered:** User: native path locking up repeatedly; better option is to go back to the gamescope setup.
+
+**Fix:** Added catalog **`#33 gamescope_native`** (optional): `gamescope -w 5120 -h 1440 -W 5120 -H 1440 -f --` + existing NVIDIA PRIME/DXVK pin + `DXVK_HDR=0` + `gamemoderun` — **no** `--force-grab-cursor`, **no** `--prefer-vk-device`. Deliberately **not** `#10 gamescope_cap` (2560×720 internal), which regressed look here.
+
+Checks updated: no-gamescope on 5K WARNs toward `#33`; full-native gamescope heavy-internal is INFO (Entry 22 baseline), not a WARN pushing half-cap. Spec left at borderless 5120×1440 @ 54% Low (matches gamescope size).
+
+**Applied:** Steam closed; `#33` wrote launch options (backed up `localconfig.vdf`).
+
+**Outcome:** ⏳ Config restored on disk. Relaunch Steam → cursor on ultrawide → Play. If headless/pillarbox returns, full Steam quit/relaunch (Entry 31).
+
+---
+
 ## Standing lessons (playbook for this machine)
 
-Distilled rules from Entries 0–43 that keep biting us. Prefer these over re-deriving from scratch.
+Distilled rules from Entries 0–47 that keep biting us. Prefer these over re-deriving from scratch.
 
 ### Launch options / gamescope
 1. **Confirmed-good gamescope baseline (Entry 22):** full-native ultrawide  
    `gamescope -w 5120 -h 1440 -W 5120 -H 1440 -f --` + NVIDIA PRIME/DXVK pin + `DXVK_HDR=0` + `gamemoderun`.  
    Do **not** re-apply `fix.gamescope_cap` (#10) blindly — it rewrites to **2560×720** internal and regresses the proven full-screen setup (Entries 33, 37).
-2. **Native-stable baseline (Entry 43):** no gamescope; same GPU pin/HDR/gamemode/Proton9; Spec borderless (`window_mode=1`) 5120×1440 @ ~54% scale, FPS 60, Low settings. Use this when gamescope look/headless is worse; do not flip resolution/borderless live. See Entry 43 for the full same/different comparison vs Entry 22.
+2. **Native path (Entry 43) busy-spun repeatedly** (~5–8 min hangs) — prefer **Entry 22 / `#33 gamescope_native`** full 5120×1440 gamescope over staying native. Entry 43 Spec (borderless 5120×1440 @ ~54%, Low) still matches gamescope size. Do **not** use `#10` half-cap unless boot stalls.
 3. **Avoid `--force-grab-cursor`** on nested Wayland under GNOME — correlated with missing XBL sign-in prompt and full deadlocks (Entries 27–28). Mouse escaping to the second monitor is the lesser evil.
 4. **Never `--prefer-vk-device` (NVIDIA)** for nested gamescope here — Broken pipe / no launch (earlier session). Leave gamescope on the AMD compositor; PRIME/DXVK still pin the *game* to the 3060.
 5. **`--prefer-output` is a no-op** in nested mode; pick the ultrawide via GNOME Primary + cursor on that display before Play (Entries 19–20).
@@ -799,5 +866,6 @@ Distilled rules from Entries 0–43 that keep biting us. Prefer these over re-de
 18. Prefer diagnosing with `console-linux.txt` (gamescope backend + EDID patch), `controller.txt`, and `journalctl -k` USB lines before changing more launch flags.
 19. **Laptop Power Mode:** keep **Performance** (not Balanced/Quiet) for Halo on hybrid NVIDIA — Balanced was active during busy-spin lockups and an NVRM 30s GPU thread timeout. HaloFixer reports `sys.power_profile` and can apply `#29 power_profile_performance` (`/sys/firmware/acpi/platform_profile`).
 20. **AC vs battery:** play Halo **plugged in**. Unplugged/battery mode often hard-caps discrete GPU TGP worse than Balanced on AC. HaloFixer reports `sys.ac_power` (WARN when on battery; no software fix — plug the cable in).
+21. **NVIDIA PowerMizer:** Prefer Maximum (`GPUPowerMizerMode=1`) for Halo. Pin must be in **`/etc/gamemode.ini`** — GameMode **ignores** `[gpu]` in `~/.config/gamemode.ini` ("unsafe"). Fix `#32` writes `/etc` via sudo. Session `nvidia-settings` assign often no-ops on this laptop (Dynamic Power Management). Real headroom: Performance + AC + `nvidia-powerd` (Entry 45).
 
 **Outcome:** Standing playbook recorded so the next black-bar / controller / fix-10 regression can be matched to a known entry quickly.

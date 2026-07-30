@@ -345,3 +345,59 @@ def register(ctx: DiagnosisContext) -> None:
                 apply=apply_power_profile,
             )
         )
+
+    if "fix.nvidia_powermizer_max" in needed_fix_ids:
+
+        def apply_nvidia_powermizer() -> tuple[bool, str]:
+            from halo_fixer.nvidia_util import (
+                POWERMIZER_PREFER_MAXIMUM,
+                ensure_gamemode_powermizer,
+                powermizer_label,
+                query_powermizer_mode,
+                set_powermizer_mode,
+            )
+
+            notes: list[str] = []
+            mode_before = query_powermizer_mode()
+            session_ok, session_msg = set_powermizer_mode(POWERMIZER_PREFER_MAXIMUM)
+            notes.append(session_msg)
+
+            gm_ok, gm_msg, applied = ensure_gamemode_powermizer(POWERMIZER_PREFER_MAXIMUM)
+            notes.append(gm_msg)
+            if not gm_ok:
+                return False, "; ".join(notes)
+
+            mode_after = query_powermizer_mode()
+            if session_ok and mode_after == POWERMIZER_PREFER_MAXIMUM:
+                if mode_before == POWERMIZER_PREFER_MAXIMUM and not applied:
+                    return (
+                        True,
+                        "Already optimal — session PowerMizer + GameMode already Prefer Maximum",
+                    )
+                return True, "; ".join(notes)
+
+            # Session NV-CONTROL no-op (typical laptop DPM) but GameMode is pinned.
+            return (
+                True,
+                "GameMode pinned to Prefer Maximum Performance. "
+                "Session PowerMizer stayed "
+                f"{powermizer_label(mode_after)} — nvidia-settings assign does not stick "
+                "on this laptop NVIDIA (Dynamic Power Management / NV-CONTROL no-op). "
+                "That is expected; keep Performance power profile, AC, and nvidia-powerd "
+                "for real headroom. "
+                + ("GameMode config was already correct." if not applied else gm_msg),
+            )
+
+        ctx.register_fix(
+            Fix(
+                id="fix.nvidia_powermizer_max",
+                title="Set NVIDIA PowerMizer to Prefer Maximum Performance",
+                description=(
+                    "Writes Prefer Maximum to /etc/gamemode.ini via sudo (required — "
+                    "GameMode ignores [gpu] in ~/.config), and tries nvidia-settings "
+                    "GPUPowerMizerMode=1 for the session. Session assign often no-ops on "
+                    "laptop NVIDIA; /etc pin + Performance/AC/powerd are the real levers."
+                ),
+                apply=apply_nvidia_powermizer,
+            )
+        )

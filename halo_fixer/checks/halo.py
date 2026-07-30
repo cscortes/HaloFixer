@@ -511,10 +511,11 @@ def run_checks(ctx: DiagnosisContext) -> None:
                             "Nested gamescope under GNOME must stay on the iGPU compositor. "
                             "Forcing it onto the discrete NVIDIA GPU with --prefer-vk-device "
                             "makes gamescope exit within ~1s ('failed to read Wayland events: "
-                            "Broken pipe'). Re-apply fix.gamescope_cap to rewrite the wrapper "
-                            "without that flag (PRIME/DXVK still pin the *game* to NVIDIA)."
+                            "Broken pipe'). Re-apply fix.gamescope_native (or "
+                            "fix.gamescope_cap) to rewrite the wrapper without that flag "
+                            "(PRIME/DXVK still pin the *game* to NVIDIA)."
                         ),
-                        fix_id="fix.gamescope_cap",
+                        fix_id="fix.gamescope_native",
                     )
                 )
 
@@ -538,68 +539,71 @@ def run_checks(ctx: DiagnosisContext) -> None:
                         "were not acquired' pointer-constraint grab errors, once preventing "
                         "the Xbox Live sign-in prompt from ever appearing (silent hang at "
                         "the main-screen stage), once causing a full deadlock with zero "
-                        "disk/GPU/log activity for 6+ minutes. Re-apply fix.gamescope_cap "
-                        "to rewrite the wrapper without this flag — gamescope's own nested "
-                        "fullscreen surface still generally keeps the pointer confined "
-                        "during normal play without it."
+                        "disk/GPU/log activity for 6+ minutes. Re-apply fix.gamescope_native "
+                        "(or fix.gamescope_cap) to rewrite the wrapper without this flag — "
+                        "gamescope's own nested fullscreen surface still generally keeps the "
+                        "pointer confined during normal play without it."
                     ),
-                    fix_id="fix.gamescope_cap",
+                    fix_id="fix.gamescope_native",
                 )
             )
 
-        # Full-native ultrawide internal size is very heavy through nested gamescope;
-        # prefer half-res internal / native output (same aspect).
+        # Full-native ultrawide internal is the Entry 22 proven path on this machine.
+        # Half-cap (#10) is optional if boot/load stalls — do not WARN users off native.
         gw = _gamescope_flag_int(launch, "-w")
         gh = _gamescope_flag_int(launch, "-h")
         gW = _gamescope_flag_int(launch, "-W")
         gH = _gamescope_flag_int(launch, "-H")
         if gw and gh and gw * gh >= 3840 * 1440 and (gw / gh) >= 2.3:
-            # Only warn when internal isn't already lighter than output (or equals native heavy)
             internal_heavy = True
             if gW and gH and gw * gh < gW * gH:
                 internal_heavy = False
             if internal_heavy:
-                ctx.meta["gamescope_internal_capped"] = False
+                # Still "capped" in the sense that we chose this deliberately — do not
+                # treat as missing gamescope_cap for display.5k reconciliation.
+                ctx.meta["gamescope_internal_capped"] = True
+                ctx.meta["gamescope_full_native"] = True
                 half_w, half_h = max(1, gw // 2), max(1, gh // 2)
                 out_note = f"{gW}x{gH}" if gW and gH else f"{gw}x{gh}"
                 ctx.add(
                     CheckResult(
                         id="halo.gamescope_heavy_internal",
                         section=SECTION,
-                        severity=Severity.WARN,
+                        severity=Severity.INFO,
                         message=(
-                            f"gamescope internal size {gw}x{gh} is full ultrawide — "
-                            "can stall on the boot/loading screen under Proton on hybrid GPUs"
+                            f"gamescope internal size {gw}x{gh} is full-native ultrawide "
+                            "(Entry 22 baseline)"
                         ),
                         details=(
-                            f"Recommend internal ~{half_w}x{half_h} with output {out_note} "
-                            "(same aspect, fewer pixels). Re-apply fix.gamescope_cap."
+                            "This matched the confirmed-good launch on this hybrid laptop. "
+                            f"If boot/load stalls, optional lighter path: internal "
+                            f"~{half_w}x{half_h} / output {out_note} via fix.gamescope_cap. "
+                            "Do not treat full-native as a regression by itself."
                         ),
                         fix_id="fix.gamescope_cap",
                     )
                 )
-    # High-res without gamescope — native is a valid path; gamescope is optional.
+    # High-res without gamescope — native busy-spun; prefer Entry 22 gamescope restore.
     elif ctx.meta.get("has_5k") or ctx.meta.get("has_4k"):
         if ctx.meta.get("session_type") == "wayland":
             ctx.add(
                 CheckResult(
                     id="halo.gamescope",
                     section=SECTION,
-                    severity=Severity.INFO,
+                    severity=Severity.WARN,
                     message=(
-                        "High-res Wayland display without gamescope — native Halo "
-                        "resolution is fine; use in-game resolution scale if GPU-bound"
+                        "High-res Wayland without gamescope — native PRIME path has "
+                        "busy-spin locked; restore full-native gamescope (Entry 22)"
                     ),
                     details=(
-                        "gamescope is optional here. Prefer native borderless/fullscreen on "
-                        "the ultrawide (e.g. 5120×1440) with PRIME/DXVK pin already set. "
-                        "If frames are too heavy, lower Halo's resolution-scale slider "
-                        "(or pick a matching-aspect lower resolution in-game) rather than "
-                        "re-adding gamescope solely for a pixel cap — gamescope headless/"
-                        "upscale has looked worse on this machine. fix.gamescope_cap remains "
-                        "available if you want that wrapper back."
+                        "Native GNOME borderless at 5120×1440 (even @ ~54% scale) repeatedly "
+                        "hung this hybrid 3060 after a few minutes (100% GPU util, low wattage "
+                        "busy-spin). Prefer fix.gamescope_native: "
+                        "gamescope -w/-W 5120 -h/-H 1440 -f -- (no --force-grab-cursor). "
+                        "Keep Spec at matching native WxH. Optional fix.gamescope_cap half-caps "
+                        "internal pixels (2560×720) — that looked worse / pillarboxed here."
                     ),
-                    fix_id="fix.gamescope_cap",
+                    fix_id="fix.gamescope_native",
                 )
             )
     elif multi_monitor and ctx.meta.get("session_type") == "wayland":

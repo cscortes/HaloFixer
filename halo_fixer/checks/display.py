@@ -325,15 +325,16 @@ def run_checks(ctx: DiagnosisContext) -> None:
                 severity=Severity.WARN,
                 message="5K-class display detected — native Halo resolution will be very heavy under Proton",
                 details=(
-                    "Prefer lowering Halo's in-game resolution scale (or a matching-aspect "
-                    "lower resolution) first. gamescope is optional and has looked worse on "
-                    "some hybrid setups (headless EDID / soft upscale) — only use "
-                    "fix.gamescope_cap if you explicitly want that wrapper back."
+                    "Native PRIME at full ultrawide has busy-spin locked on this hybrid "
+                    "setup — prefer fix.gamescope_native (Entry 22: full 5120×1440 "
+                    "gamescope, no --force-grab-cursor). Optional fix.gamescope_cap "
+                    "half-caps internal pixels (e.g. 2560×720) if boot stalls; that path "
+                    "regressed look here. In-game resolution scale still helps either way."
                 ),
-                fix_id="fix.gamescope_cap",
+                fix_id="fix.gamescope_native",
             )
         )
-        ctx.set_verdict("display", "5K-class — cap internal resolution")
+        ctx.set_verdict("display", "5K-class — prefer full-native gamescope")
     elif has_4k:
         ctx.add(
             CheckResult(

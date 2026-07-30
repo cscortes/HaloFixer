@@ -304,3 +304,44 @@ def test_native_resolution_honors_preferred_output(tmp_path: Path) -> None:
     )
     assert patch["resolution_width"] == 2560
     assert patch["resolution_height"] == 1440
+
+
+def test_gamemode_powermizer_ini(tmp_path: Path) -> None:
+    from halo_fixer.nvidia_util import (
+        POWERMIZER_PREFER_MAXIMUM,
+        ensure_gamemode_powermizer,
+        powermizer_label,
+        read_gamemode_powermizer,
+    )
+
+    assert "Maximum" in powermizer_label(POWERMIZER_PREFER_MAXIMUM)
+    ini = tmp_path / "gamemode.ini"
+    ok, msg, applied = ensure_gamemode_powermizer(POWERMIZER_PREFER_MAXIMUM, path=ini)
+    assert ok, msg
+    assert applied.get("nv_powermizer_mode") == POWERMIZER_PREFER_MAXIMUM
+    assert read_gamemode_powermizer(ini) == POWERMIZER_PREFER_MAXIMUM
+    ok2, msg2, applied2 = ensure_gamemode_powermizer(POWERMIZER_PREFER_MAXIMUM, path=ini)
+    assert ok2, msg2
+    assert applied2 == {}
+    assert "Already" in msg2
+
+
+def test_gamemode_powermizer_effective_ignores_user_only(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from halo_fixer import nvidia_util as nu
+
+    system = tmp_path / "etc" / "gamemode.ini"
+    user = tmp_path / "home" / "gamemode.ini"
+    user.parent.mkdir(parents=True)
+    user.write_text(
+        "[gpu]\napply_gpu_optimisations=accept-responsibility\n"
+        "nv_powermizer_mode=1\ngpu_device=0\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(nu, "GAMEMODE_INI_SYSTEM", system)
+    monkeypatch.setattr(nu, "GAMEMODE_INI_USER", user)
+    mode, src = nu.gamemode_powermizer_effective()
+    assert mode is None
+    assert "ignores" in src
+    assert "unsafe" in src

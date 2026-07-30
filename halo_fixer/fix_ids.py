@@ -50,6 +50,8 @@ CANONICAL_FIX_IDS: tuple[str, ...] = (
     "fix.power_profile_performance",
     "fix.remove_gamescope",
     "fix.native_resolution",
+    "fix.nvidia_powermizer_max",
+    "fix.gamescope_native",
 )
 
 _FIX_NUMBER: dict[str, int] = {fid: i for i, fid in enumerate(CANONICAL_FIX_IDS, 1)}
@@ -226,6 +228,23 @@ FIX_CATALOG: dict[str, FixCatalogEntry] = {
             "ultrawides cap resolution_scale (~60%) — 70%/100% have locked up under Proton."
         ),
         requires_steam_closed=True,
+    ),
+    "fix.nvidia_powermizer_max": FixCatalogEntry(
+        title="Set NVIDIA PowerMizer to Prefer Maximum Performance",
+        description=(
+            "Pin Prefer Maximum in /etc/gamemode.ini via sudo (GameMode ignores [gpu] in "
+            "~/.config), and try nvidia-settings GPUPowerMizerMode=1 for the session."
+        ),
+    ),
+    "fix.gamescope_native": FixCatalogEntry(
+        title="Wrap Halo in full-native gamescope (Entry 22 baseline)",
+        description=(
+            "gamescope -w/-W and -h/-H at play-display native (e.g. 5120×1440), -f, no "
+            "--force-grab-cursor / --prefer-vk-device. Keeps PRIME/DXVK pin + gamemoderun. "
+            "Optional — not the half-res #10 cap."
+        ),
+        requires_steam_closed=True,
+        auto_with_all=False,
     ),
 }
 

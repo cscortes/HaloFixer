@@ -531,6 +531,53 @@ def register(ctx: DiagnosisContext) -> None:
             )
         )
 
+    if "fix.gamescope_native" in needed:
+        # Entry 22 proven path: full-native internal AND output (no half-cap).
+        displays = ctx.meta.get("displays") or []
+        preferred_conn = ctx.meta.get("gamescope_preferred_output")
+        target = next((d for d in displays if d.get("name") == preferred_conn), None)
+        target = target or ctx.meta.get("primary_display") or {}
+        native_w = int(target.get("width") or 2560)
+        native_h = int(target.get("height") or 1440)
+        scale = float(target.get("scale") or 1.0)
+        out_w, out_h = native_w, native_h
+        if abs(scale - 1.0) > 0.01:
+            out_w = max(1, int(native_w / scale))
+            out_h = max(1, int(native_h / scale))
+        in_w, in_h = out_w, out_h
+
+        def apply_gamescope_native() -> tuple[bool, str]:
+            gs = f"gamescope -w {in_w} -h {in_h} -W {out_w} -H {out_h} -f --"
+            cleaned = _strip_gamescope_wrapper(current)
+            opts = _merge_launch_options(
+                cleaned,
+                f"unset SDL_VIDEODRIVER; {gs} gamemoderun %command%",
+            )
+            if "DXVK_HDR" not in opts:
+                opts = _merge_launch_options(opts, "DXVK_HDR=0")
+            print(f"  LaunchOptions => {opts}")
+            return _set_launch_options(steam.root, opts, fix_id="fix.gamescope_native")
+
+        size_note = f"{in_w}x{in_h}"
+        ctx.register_fix(
+            Fix(
+                id="fix.gamescope_native",
+                title=f"Wrap Halo in full-native gamescope ({size_note})",
+                description=(
+                    "Restores the Entry 22 confirmed-good wrapper: "
+                    f"gamescope -w {in_w} -h {in_h} -W {out_w} -H {out_h} -f -- "
+                    "(no --force-grab-cursor, no --prefer-vk-device). Keeps PRIME/DXVK pin "
+                    "+ DXVK_HDR=0 + gamemoderun. This is NOT fix.gamescope_cap's half-res "
+                    "internal (2560×720) — that path regressed full-screen look on this "
+                    "machine. Put the cursor on the ultrawide before Play (nested "
+                    "--prefer-output is a no-op under GNOME)."
+                ),
+                apply=apply_gamescope_native,
+                requires_steam_closed=True,
+                auto_with_all=False,
+            )
+        )
+
     if "fix.env_sdl" in needed:
 
         def apply_env_sdl() -> tuple[bool, str]:
