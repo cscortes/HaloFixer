@@ -760,7 +760,9 @@ Env + Spec WxH/borderless are the **same family**. Gamescope absorbed the ultraw
 
 Do **not** treat `#10 gamescope_cap`'s **2560×720** internal as the Entry 22 twin — that was a regression (Entries 33, 37). If gamescope returns, prefer Entry 22 **full-native** `-w/-W 5120×1440` (no `--force-grab-cursor`), not the half-cap.
 
-**Outcome:** ✅ User-confirmed stable native baseline recorded in-log. ✅ Similarities to Entry 22 isolated to launch env + Spec WxH/borderless; performance budget now carried by scale/FPS/quality instead of gamescope. Committed with HaloFixer `#30`/`#31` support.
+**Outcome:** ✅ User-confirmed stable native baseline recorded in-log (at the time). ✅ Similarities to Entry 22 isolated to launch env + Spec WxH/borderless; performance budget then carried by scale/FPS/quality instead of gamescope. Committed with HaloFixer `#30`/`#31` support.
+
+**Later:** Entries 45–46 showed the same native stack busy-spin locking after ~5–8 minutes; Entry 47 restored Entry 22 full-native gamescope via `#33`.
 
 ---
 
@@ -770,7 +772,7 @@ Do **not** treat `#10 gamescope_cap`'s **2560×720** internal as the Entry 22 tw
 
 **Fix:** Added:
 
-1. `halo_fixer/nvidia_util.py` — query/set PowerMizer via `nvidia-settings`, merge `~/.config/gamemode.ini` (`nv_powermizer_mode=1`, `apply_gpu_optimisations=accept-responsibility`), report `nvidia-powerd`.
+1. `halo_fixer/nvidia_util.py` — query/set PowerMizer via `nvidia-settings`, GameMode `nv_powermizer_mode=1` + `apply_gpu_optimisations=accept-responsibility`, report `nvidia-powerd`. (Initial write targeted `~/.config/gamemode.ini`; Entry 45 moves the effective pin to **`/etc/gamemode.ini`**.)
 2. Checks `gpu.nvidia_powermizer` / `gpu.nvidia_powerd` in `checks/gpu.py`.
 3. Catalog **`#32 nvidia_powermizer_max`** — session Prefer Maximum + GameMode pin so `gamemoderun` re-applies for Halo.
 
@@ -836,14 +838,14 @@ Checks updated: no-gamescope on 5K WARNs toward `#33`; full-native gamescope hea
 Distilled rules from Entries 0–47 that keep biting us. Prefer these over re-deriving from scratch.
 
 ### Launch options / gamescope
-1. **Confirmed-good gamescope baseline (Entry 22):** full-native ultrawide  
+1. **Confirmed-good gamescope baseline (Entry 22 / `#33 gamescope_native`):** full-native ultrawide  
    `gamescope -w 5120 -h 1440 -W 5120 -H 1440 -f --` + NVIDIA PRIME/DXVK pin + `DXVK_HDR=0` + `gamemoderun`.  
-   Do **not** re-apply `fix.gamescope_cap` (#10) blindly — it rewrites to **2560×720** internal and regresses the proven full-screen setup (Entries 33, 37).
-2. **Native path (Entry 43) busy-spun repeatedly** (~5–8 min hangs) — prefer **Entry 22 / `#33 gamescope_native`** full 5120×1440 gamescope over staying native. Entry 43 Spec (borderless 5120×1440 @ ~54%, Low) still matches gamescope size. Do **not** use `#10` half-cap unless boot stalls.
+   Do **not** re-apply `fix.gamescope_cap` (#10) blindly — it rewrites to **2560×720** internal and regresses the proven full-screen setup (Entries 33, 37). Restore with `halo-fixer --fix 33`.
+2. **Native path (Entry 43) busy-spun repeatedly** (~5–8 min hangs) — prefer **Entry 22 / `#33`** over staying native (Entries 45–47). Entry 43 Spec (borderless 5120×1440 @ ~54%, Low) still matches gamescope size. Do **not** use `#10` half-cap unless boot stalls.
 3. **Avoid `--force-grab-cursor`** on nested Wayland under GNOME — correlated with missing XBL sign-in prompt and full deadlocks (Entries 27–28). Mouse escaping to the second monitor is the lesser evil.
 4. **Never `--prefer-vk-device` (NVIDIA)** for nested gamescope here — Broken pipe / no launch (earlier session). Leave gamescope on the AMD compositor; PRIME/DXVK still pin the *game* to the 3060.
 5. **`--prefer-output` is a no-op** in nested mode; pick the ultrawide via GNOME Primary + cursor on that display before Play (Entries 19–20).
-6. **Headless fallback** (`Starting headless backend` + `Patching res … → WxH`): intermittent upstream gamescope bug → pillarboxing when patched width &lt; panel width (Entries 31, 37). Workaround: fully quit Steam (tray → Exit), confirm no `steamwebhelper`, relaunch.
+6. **Headless fallback** (`Starting headless backend` + `Patching res … → WxH`): intermittent upstream gamescope bug → pillarboxing when patched width < panel width (Entries 31, 37). Workaround: fully quit Steam (tray → Exit), confirm no `steamwebhelper`, relaunch.
 7. **Edits to `localconfig.vdf` only stick if Steam is fully closed** and stays closed until verified; Steam flushes in-memory config over disk on start/stop (Entries 34–35). Use `halo.launch_drifted` / `~/.local/share/halo_fixer/state.json`.
 
 ### Display / GNOME
